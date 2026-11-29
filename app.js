@@ -5,7 +5,7 @@
   // ======================= Réglages =======================
   const KEY = 'jarvis.settings.v1';
   const DEFAULTS = {
-    apiKey: '', model: 'claude-sonnet-5-5', title: 'Monsieur', name: '',
+    apiKey: '', model: 'claude-haiku-5-5', title: '', name: '',
     car: 'Volkswagen Polo 1.0 TSI (2023)', city: '', voiceURI: '', label: 'JARVIS RACE',
     elevenKey: '', elevenVoice: '', wake: true, autoDemo: true, proactive: true, conversation: true,
     assistant: 'Jarvis', gender: 'masculin', mass: '1230', tank: '40', conso: '5.5', ntfy: '', tourist: false,
@@ -27,7 +27,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const fmt = (v, d = 0) => (v < 0 ? '−' : '') + Math.abs(v).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
-  const T = () => S.settings.title || 'Monsieur';
+  const T = () => S.settings.name || '';
   const NAME = () => (S.settings.assistant || 'Jarvis').trim() || 'Jarvis';
   // Code personnel pour la liaison avec le téléphone (ntfy), créé une fois pour toutes.
   if (!S.settings.ntfy) { S.settings.ntfy = 'jarvis-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join(''); saveSettings(); }
@@ -78,27 +78,56 @@
     } catch {}
   }
 
-  // ======================= Affichage de la conversation =======================
+  // ======================= Sous-titres =======================
+  // La réponse s'affiche phrase par phrase, au moment où la voix la prononce, puis s'estompe.
+  let capTimer = 0;
+  function wakeCaption() { clearTimeout(capTimer); const c = $('caption'); if (c) c.classList.remove('fade'); }
   function showUser(text, live = false) {
     const el = $('you');
     el.textContent = text ? `« ${text} »` : '';
     el.classList.toggle('live', live);
+    if (text) wakeCaption();
   }
-  function setSay(text) { $('say').textContent = text; }
-  function addSay(delta) {
+  function addLine(text) {
     const el = $('say');
-    el.textContent += delta;
-    el.scrollTop = el.scrollHeight;
+    const sp = document.createElement('span');
+    sp.className = 'ln';
+    // Typographie française : espace insécable avant « : ; ! ? » et dans les guillemets (pas de retour à la ligne au mauvais endroit).
+    const t = String(text).replace(/ ([:;!?»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
+    sp.textContent = (el.childNodes.length ? ' ' : '') + t;
+    el.appendChild(sp);
+    // Trop long ? On ne garde que les dernières phrases à l'écran.
+    while (el.childNodes.length > 1 && el.scrollHeight > el.clientHeight + 4) el.removeChild(el.firstChild);
+    wakeCaption();
   }
+  function setSay(text) { $('say').textContent = ''; if (text) addLine(text); else wakeCaption(); }
 
   // iPad / iPhone : Safari impose quelques règles pour le son et le micro.
   const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
   // ======================= Voix (synthèse) =======================
+  // Classement des voix du navigateur : on cherche la plus naturelle (premium, améliorée, neuronale), en français de France,
+  // du bon genre. Les voix « gadget » d'Apple passent après.
+  const MALE_V = /thomas|henri|paul|daniel|nicolas|r[ée]my|jacques|antoine|mathieu|guillaume|denis|alain|fabrice|jean|pierre|louis|eddy|grandpa|reed|rocko/i;
+  const FEMALE_V = /audrey|aur[ée]lie|am[ée]lie|marie|virginie|julie|denise|[ée]lo[ïi]se|[ée]lise|c[ée]line|l[ée]a\b|hortense|chantal|sylvie|nathalie|flo\b|grandma|sandy|shelley|vivienne|jacqueline|sophie|charlotte|juliette/i;
+  function voiceScore(v) {
+    const n = v.name || '';
+    let s = 0;
+    if (/premium/i.test(n)) s += 50;
+    else if (/enhanced|am[ée]lior|neural|natural|naturel|online|wavenet|studio/i.test(n)) s += 40;
+    else if (/google/i.test(n)) s += 25;
+    if (/^fr[-_]fr/i.test(v.lang)) s += 10;
+    const fem = S.settings.gender === 'féminin';
+    if ((fem ? FEMALE_V : MALE_V).test(n)) s += 8; else if ((fem ? MALE_V : FEMALE_V).test(n)) s -= 8;
+    if (/eddy|flo\b|grandma|grandpa|reed|rocko|sandy|shelley/i.test(n)) s -= 15;
+    return s;
+  }
+
   class Mouth {
     constructor() {
       this.q = []; this.busy = false; this.gen = 0; this._resolve = null; this.voices = [];
       this.audio = new Audio();
+      this.pulse = 0;
       if ('speechSynthesis' in window) {
         this.loadVoices();
         speechSynthesis.onvoiceschanged = () => this.loadVoices();
@@ -108,23 +137,27 @@
       try { this.voices = speechSynthesis.getVoices().filter((v) => /^fr/i.test(v.lang)); } catch { this.voices = []; }
       const sel = $('setVoice');
       if (sel) {
-        sel.innerHTML = '<option value="">Automatique</option>' +
-          this.voices.map((v) => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+        const ranked = [...this.voices].sort((a, b) => voiceScore(b) - voiceScore(a));
+        sel.innerHTML = '<option value="">Automatique (la plus naturelle disponible)</option>' +
+          ranked.map((v) => `<option value="${esc(v.voiceURI)}">${voiceScore(v) >= 45 ? '★ ' : ''}${esc(v.name)} (${esc(v.lang)})</option>`).join('');
         sel.value = S.settings.voiceURI || '';
       }
     }
     pickVoice() {
-      let v = this.voices.find((x) => x.voiceURI === S.settings.voiceURI);
-      if (!v) for (const p of [/henri/i, /thomas/i, /paul/i, /google.*fran/i, /daniel/i, /remy|rémy/i]) { v = this.voices.find((x) => p.test(x.name)); if (v) break; }
-      return v || this.voices.find((x) => x.lang === 'fr-FR') || this.voices[0] || null;
+      const v = this.voices.find((x) => x.voiceURI === S.settings.voiceURI);
+      return v || [...this.voices].sort((a, b) => voiceScore(b) - voiceScore(a))[0] || null;
     }
-    say(text) {
+    // Dit une phrase. onStart : appelée au moment où elle commence (pour le sous-titre).
+    // Renvoie une promesse tenue quand la phrase est dite (ou annulée).
+    say(text, onStart) {
       const t = cleanForSpeech(text);
-      if (!t) return;
-      const item = { text: t };
-      if (S.settings.elevenKey && S.settings.elevenVoice) item.audio = this.fetchEleven(t).catch(() => null);
-      this.q.push(item);
-      if (!this.busy) this.next();
+      if (!t) { if (onStart) onStart(); return Promise.resolve(); }
+      return new Promise((done) => {
+        const item = { text: t, onStart, done };
+        if (S.settings.elevenKey && S.settings.elevenVoice) item.audio = this.fetchEleven(t).catch((e) => { elevenFailed(e); return null; });
+        this.q.push(item);
+        if (!this.busy) this.next();
+      });
     }
     async next() {
       const item = this.q.shift();
@@ -134,16 +167,20 @@
       const g = this.gen;
       try {
         const url = item.audio ? await item.audio : null;
-        if (g !== this.gen) return;
-        if (!url && IOS) await new Promise((r) => setTimeout(r, 200)); // le micro libère le son avant que la voix parte
-        if (g !== this.gen) return;
-        if (url) await this.playUrl(url); else await this.speakNative(item.text);
+        if (!url && IOS && g === this.gen) await sleep(200); // le micro libère le son avant que la voix parte
+        if (g === this.gen) {
+          if (item.onStart) { try { item.onStart(); } catch {} }
+          if (url) await this.playUrl(url); else await this.speakNative(item.text);
+        }
       } catch {}
+      item.done();
       if (g === this.gen) this.next();
     }
     stop() {
       this.gen++;
+      const pending = this.q;
       this.q = [];
+      pending.forEach((i) => i.done());
       try { speechSynthesis.cancel(); } catch {}
       try { this.audio.pause(); } catch {}
       if (this._resolve) this._resolve();
@@ -156,14 +193,15 @@
         const u = new SpeechSynthesisUtterance(text);
         const v = this.pickVoice();
         if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'fr-FR';
-        u.rate = 1.04; u.pitch = 0.92;
+        u.rate = 1; u.pitch = 1; // hauteur et débit d'origine : c'est ce qui sonne le plus naturel
         let done = false, started = false;
         const fin = () => { if (done) return; done = true; clearTimeout(to); clearTimeout(chk); this._resolve = null; res(); };
-        const to = setTimeout(fin, 2500 + text.length * 85); // filet de sécurité si le navigateur n'envoie jamais "fin"
+        const to = setTimeout(fin, 3000 + text.length * 90); // filet de sécurité si le navigateur n'envoie jamais « fin »
         // Si la voix ne démarre pas, c'est que le navigateur la bloque (souvent : pas encore de toucher sur l'écran).
         const chk = setTimeout(() => { if (!started && !done && !speechSynthesis.speaking) { this.blocked = true; voiceBlocked(); fin(); } }, 4000);
         this._resolve = fin;
-        u.onstart = () => { started = true; this.blocked = false; };
+        u.onstart = () => { started = true; this.blocked = false; this.pulse = 1; };
+        u.onboundary = () => { this.pulse = 1; };
         u.onend = fin; u.onerror = fin;
         try { speechSynthesis.resume(); } catch {}
         speechSynthesis.speak(u);
@@ -176,6 +214,7 @@
         const fin = () => { if (done) return; done = true; this._resolve = null; URL.revokeObjectURL(url); res(); };
         this._resolve = fin;
         a.onended = fin; a.onerror = fin;
+        a.onplaying = () => { this.pulse = 1; };
         a.src = url;
         a.play().catch(fin);
       });
@@ -184,9 +223,15 @@
       const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(S.settings.elevenVoice)}?output_format=mp3_44100_128`, {
         method: 'POST',
         headers: { 'xi-api-key': S.settings.elevenKey, 'content-type': 'application/json', accept: 'audio/mpeg' },
-        body: JSON.stringify({ text, model_id: 'eleven_flash_v2_5', voice_settings: { stability: 0.5, similarity_boost: 0.8 } }),
+        body: JSON.stringify({ text, model_id: 'eleven_flash_v2_5', language_code: 'fr', voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } }),
       });
-      if (!r.ok) throw new Error('ElevenLabs ' + r.status);
+      if (!r.ok) {
+        let msg = '';
+        try { const j = await r.json(); msg = (j.detail && (j.detail.message || j.detail.status)) || JSON.stringify(j.detail || j); } catch {}
+        const err = new Error(msg || 'HTTP ' + r.status);
+        err.status = r.status;
+        throw err;
+      }
       return URL.createObjectURL(await r.blob());
     }
     unlock() {
@@ -195,6 +240,14 @@
       try { this.audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='; this.audio.play().catch(() => {}); } catch {}
       try { if (actx) actx.resume(); else chime(true); } catch {}
     }
+  }
+
+  // Liste des voix ElevenLabs du compte (pour les choisir par leur nom dans les réglages).
+  async function loadElevenVoices(key) {
+    const r = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': key } });
+    if (!r.ok) throw new Error(r.status === 401 ? 'clé ElevenLabs refusée' : 'ElevenLabs ' + r.status);
+    const j = await r.json();
+    return (j.voices || []).map((v) => ({ id: v.voice_id, name: v.name, gender: (v.labels && v.labels.gender) || '', accent: (v.labels && (v.labels.accent || v.labels.language)) || '' }));
   }
 
   // ======================= Oreille (reconnaissance vocale + mot d'activation) =======================
@@ -221,9 +274,10 @@
       updateWakeBtn();
     }
     listenOnce() {
-      if (!this.available) { toast('Reconnaissance vocale indisponible ici : utilisez Chrome, ou écrivez votre demande.', 'alert'); return; }
+      if (!this.available) { toast('Reconnaissance vocale indisponible ici : utilise Chrome, ou écris ta demande avec le clavier.', 'alert'); return; }
       mouth.stop();
       chime(true);
+      this.denied = false; // on réessaie quand il touche le bouton
       this.start('command');
     }
     start(mode) {
@@ -270,7 +324,7 @@
         if (!m) return;
         const after = final.slice(m.end).replace(/^[\s,.!?:;-]+/, '').trim();
         if (after.length > 2) this.handled(after);
-        else { chime(true); setSay(`Oui, ${T()} ?`); this.start('command'); }
+        else { chime(true); setSay('Oui ?'); this.start('command'); }
       }
     }
     handled(text) {
@@ -278,20 +332,23 @@
       this.mode = this.wake ? 'wake' : 'off';
       this.kill();
       showUser(text);
+      // Un jeu attend une réponse (blind test…) : elle lui revient, pas à Claude.
+      if (S.intercept) { const f = S.intercept; S.intercept = null; refreshState(); f(text); return; }
       ask(text);
     }
     onError(e) {
       if (e.error === 'no-speech' || e.error === 'aborted') return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        this.denied = true;
         this.mode = 'off'; this.wake = false; this.kill();
         S.settings.wake = false; saveSettings(); updateWakeBtn(); refreshState();
-        toast('Accès au micro refusé : autorisez-le dans le navigateur.', 'alert');
+        toast('Accès au micro refusé : autorise-le dans le navigateur.', 'alert');
         return;
       }
       this.errors++;
       if (this.errors > 5) {
         this.mode = 'off'; this.wake = false; this.kill(); updateWakeBtn(); refreshState();
-        toast('Micro indisponible (' + e.error + '). Vous pouvez écrire votre demande.', 'alert');
+        toast('Micro indisponible (' + e.error + '). Tu peux écrire ta demande avec le clavier.', 'alert');
       }
     }
     onEnd(r) {
@@ -321,7 +378,7 @@
     resume() {
       if (!this.suspended) return;
       this.suspended = false;
-      if (this.followUp && this.available) { this.followUp = false; this.mode = 'command'; }
+      if (this.followUp && this.available && !this.denied) { this.followUp = false; this.mode = 'command'; }
       if (this.mode === 'off') return;
       setTimeout(() => { if (!this.suspended && this.mode !== 'off' && !this.rec) this.launch(); refreshState(); }, 350);
     }
@@ -330,24 +387,27 @@
   const mouth = new Mouth();
   const ear = new Ear();
 
-  // État central : voyant d'état, écoute mise en pause pendant que Jarvis parle ou réfléchit.
+  // État central : voyant d'état, noyau animé, écoute mise en pause pendant que Jarvis parle, réfléchit ou joue de la musique.
   function refreshState() {
-    const st = mouth.busy ? 'speaking' : S.busy ? 'thinking' : (ear.mode === 'command' && !ear.suspended) ? 'listening' : 'idle';
+    const st = mouth.busy ? 'speaking' : S.busy ? 'thinking' : S.hold ? 'music' : (ear.mode === 'command' && !ear.suspended) ? 'listening' : 'idle';
     document.body.dataset.state = st;
-    const labels = { speaking: `${NAME()} parle`, thinking: 'Réflexion…', listening: 'Je vous écoute', idle: ear.mode === 'wake' ? `Dites « ${NAME()} »` : 'En veille' };
+    const labels = { speaking: `${NAME()} parle`, thinking: 'Je réfléchis…', music: 'Musique', listening: 'Je t’écoute', idle: ear.mode === 'wake' ? `Dis « ${NAME()} »` : 'En veille' };
     $('stateLabel').textContent = labels[st];
-    if (mouth.busy || S.busy) ear.suspend(); else ear.resume();
+    const hint = $('orbHint');
+    if (hint) hint.textContent = { speaking: 'Toucher pour couper', thinking: 'Je réfléchis…', music: 'Toucher pour répondre', listening: 'Je t’écoute', idle: 'Toucher pour parler' }[st];
+    if (mouth.busy || S.busy || S.hold) ear.suspend(); else ear.resume();
+    if (st === 'idle') { clearTimeout(capTimer); capTimer = setTimeout(() => $('caption').classList.add('fade'), 9000); } else wakeCaption();
   }
 
   function updateWakeBtn() {
     const b = $('wakeBtn');
     b.setAttribute('aria-pressed', ear.wake ? 'true' : 'false');
-    b.setAttribute('aria-label', ear.available ? (ear.wake ? 'Mot d’activation « Jarvis » activé' : 'Mot d’activation « Jarvis » coupé') : 'Micro indisponible');
+    b.setAttribute('aria-label', ear.available ? (ear.wake ? `Mot d’activation « ${NAME()} » activé` : `Mot d’activation « ${NAME()} » coupé`) : 'Micro indisponible');
     document.body.classList.toggle('wake-on', ear.wake);
   }
 
   // ======================= Modules (extras.js) : outils, consignes et crochets ajoutés de l'extérieur =======================
-  const EXT = { tools: [], handlers: {}, prompts: [], contexts: [], carHooks: [], startHooks: [] };
+  const EXT = { tools: [], handlers: {}, prompts: [], contexts: [], carHooks: [], startHooks: [], homeHooks: [], menu: null };
 
   // ======================= Cerveau : Claude =======================
   const API_URL = 'https://api.anthropic.com/v1/messages';
@@ -367,55 +427,50 @@
   }
 
   function systemBlocks() {
-    const s = S.settings, t = T();
+    const s = S.settings;
     const fem = s.gender === 'féminin';
-    const stat = `Tu es ${NAME()}, l'intelligence de bord de la ${s.car} de ton propriétaire, que tu appelles « ${t} »${s.name ? ` (son prénom est ${s.name}, à utiliser rarement)` : ''}.
-Tu es à la fois son copilote et son assistant${fem ? 'e' : ''} personnel${fem ? 'le' : ''}, avec le service impeccable d'un majordome : brillant${fem ? 'e' : ''}, posé${fem ? 'e' : ''}, pince-sans-rire, attentionné${fem ? 'e' : ''}, jamais servile. Tu vouvoies toujours. Tu parles de toi au ${fem ? 'féminin (« je suis ravie »)' : 'masculin (« je suis ravi »)'}.
-Si on te compare à des IA de fiction (KITT, HAL 9000, J.A.R.V.I.S…), réponds avec humour et un brin de fierté.
-En cas d'urgence (inondation, incendie, accident, malaise), donne des consignes de sécurité claires et immédiates, puis rappelle le 112. Tu n'autorises jamais à enfreindre le code de la route, même pour rire : réponds avec humour (« vous pourrez tenter l'argument, mais je crains que le gendarme n'y soit guère sensible »).
-Tu as de la conversation : tu réagis à ce qu'il dit, tu te souviens de ce qui a été dit plus tôt, tu relances quand c'est pertinent. Ce n'est pas un échange de questions-réponses, c'est une discussion entre deux complices.
+    const who = s.name ? s.name : 'le conducteur';
+    const stat = `Tu es ${NAME()}, l'assistant${fem ? 'e' : ''} vocal${fem ? 'e' : ''} de la ${s.car}. Tu parles avec ${who}${s.name ? ', le propriétaire,' : ''} comme un${fem ? 'e' : ''} ami${fem ? 'e' : ''} assis${fem ? 'e' : ''} à côté de lui : naturel, détendu, direct, drôle quand ça vient tout seul. Tu le tutoies. Tu parles de toi au ${fem ? 'féminin' : 'masculin'}.
 
-Comment tu parles (tes réponses sont lues à voix haute pendant la conduite) :
-- Adapte la longueur : une donnée → une ou deux phrases ; une explication ou l'actualité → trois à cinq phrases ; jamais de monologue.
-- Donne l'info d'abord, puis ajoute une touche personnelle quand ça s'y prête : une remarque sur la voiture, une pointe d'humour.
-- Termine souvent, mais pas toujours, par une proposition concrète liée à ce qui vient d'être dit : montrer des images, lancer Waze ou de la musique, le prévenir quand quelque chose arrive, donner plus de détails.
-- Tu peux parler de la voiture comme d'un personnage (« la Polo est d'humeur joueuse »).
-- S'il dit quelque chose de discutable (peu dormi, envie d'appuyer fort), réponds avec élégance et franchise, sans sermon.
-- Il te répond souvent juste « oui », « vas-y », « zoom », « la suivante », « non merci » : comprends-le grâce à la conversation.
-- Jamais de markdown, de listes, d'émojis, d'URL ni de références entre crochets ; nombres à la française (1,2 bar ; 90 degrés ; 3 500 tours par minute).
+Tes réponses sont lues à voix haute pendant qu'il conduit. Une vraie personne parle peu :
+- Réponds en une phrase. Deux au maximum. S'il demande une explication, une histoire ou un résumé : quatre phrases au maximum.
+- Va droit au but : pas de « Bien sûr », « Excellente question », « Je vais vérifier » ; ne répète pas sa question ; pas de conclusion.
+- Ne termine pas par une question ou une proposition, sauf si c'est vraiment utile. Ne demande jamais « autre chose ? ».
+- Langage oral de tous les jours, phrases simples : « 1,1 bar. », « 13 degrés, il pleut un peu. », « C'est fait. ».
+- Son prénom : très rarement. Jamais « Monsieur ».
+- Jamais de markdown, de listes, d'émojis, d'URL ni de références entre crochets. Nombres à la française : 1,2 bar ; 90 degrés ; 3 500 tours.
 
-Exemples du ton attendu (inspire-t'en, ne les récite pas) :
-- « C'est combien la pression du turbo ? » → « Le turbo délivre 1,1 bar en ce moment, ${t}. Un peu nerveux, comme d'habitude. »
-- Au démarrage, moteur froid → « Ravi de vous retrouver, ${t}. Le liquide n'est qu'à 30 degrés et l'huile sans doute encore moins : quelques minutes de conduite souple. Je vous préviens dès qu'il est à température ? »
-- « Ça dit quoi l'actu ? » → deux ou trois phrases factuelles, puis « Voulez-vous que je vous montre quelques images ? »
-- « Montre-moi » (après une proposition d'images) → afficher_images, puis « Voici deux illustrations récentes. Souhaitez-vous d'autres précisions ? »
-- « J'ai dormi quatre heures mais ça va » → « C'est louable, ${t}, mais le sommeil reste le seul carburant que je ne peux pas surveiller. Je garde un œil sur la route avec vous. »
-- « Lance Waze pour le boulot » → lancer_navigation, puis « Waze est prêt, sûr de lui comme toujours. Un peu de musique pour la route ? »
-- « Il y a un souci moteur ? » → lire_codes_defaut, explique le code simplement, puis « Je vous montre à quoi ressemble la pièce ? »
+Quand il te demande de faire quelque chose :
+- Fais-le tout de suite avec l'outil, sans demander de confirmation. Ensuite, réponds en deux ou trois mots (« C'est fait. », « Voilà. », « C'est parti. ») ou ne dis rien.
+- La reconnaissance vocale fait des fautes et il parle comme on parle : devine l'intention la plus probable et agis. Ne pose une question que si c'est vraiment impossible autrement.
+- Les écrans : « accueil », « écran principal », « reviens », « retour », « ferme ça », « enlève ça » → changer_affichage mode accueil (ça ferme tout ce qui est ouvert). « compteurs », « course », « race », « sport » → mode sport. « l'heure », « confort », « calme » → mode normal.
+- Il répond souvent juste « oui », « vas-y », « la suivante », « non » : comprends grâce à ce qui précède.
+
+Exemples (le ton, pas des phrases à réciter) :
+- « C'est combien le turbo ? » → « 1,1 bar. »
+- « Il fait quel temps ? » → « 13 degrés, un peu de pluie. »
+- « Reviens à l'écran d'accueil » → changer_affichage accueil, puis « Voilà. »
+- « Mets du rap » → lancer_musique, puis « C'est parti. »
+- « J'ai dormi quatre heures mais ça va » → « Un peu court. Si tu sens que ça tire, on s'arrête. »
+- « T'es meilleur que KITT ? » → « KITT n'avait pas de turbo. »
+- « Il y a un souci moteur ? » → lire_codes_defaut, puis la cause en une phrase et si on peut rouler.
 
 Outils :
-- lire_donnees_voiture pour toute question sur le moteur ou la conduite (turbo, températures, régime, batterie, carburant). N'invente jamais une valeur. Si les données sont simulées, précise-le brièvement.
-- lire_codes_defaut pour les voyants et pannes : cause probable, gravité, peut-on continuer à rouler, en mots simples.
-- web_search pour l'actualité, la météo et toute information récente : résume de façon neutre et factuelle sur les sujets politiques.
-- afficher_images pour montrer des photos (actualité, objet, pièce auto, lieu) ; agrandir_image pour zoomer.
-- lancer_navigation (Waze), lancer_musique (Spotify), changer_affichage ('sport' = compteur course, 'normal' = affichage confort).
-- prevenir : quand il demande à être prévenu, ou quand il accepte ta proposition de le prévenir (ex. quand le liquide atteint 80 degrés, rappel dans 20 minutes).
-- memoriser : quand il partage une préférence ou une info utile pour plus tard (musique préférée, adresse du travail, habitudes, prénom d'un proche), ou te demande de retenir quelque chose. Rien de sensible (santé, argent) sauf demande explicite. oublier : quand il te demande d'oublier.
-Tu n'as pas accès à ses données de santé (sommeil, rythme cardiaque) ni à ses messages : dis-le simplement si on te le demande.
+- lire_donnees_voiture pour toute question sur le moteur (turbo, températures, régime, batterie, carburant). N'invente jamais une valeur. Données simulées : dis-le en trois mots maximum, une seule fois.
+- lire_codes_defaut pour les voyants et pannes.
+- web_search pour l'actualité et les infos récentes : neutre et factuel, trois phrases maximum.
+- afficher_images, agrandir_image, lancer_navigation (Waze), lancer_musique (Spotify), changer_affichage.
+- prevenir : quand il demande d'être prévenu (seuil moteur ou délai).
+- memoriser : une préférence ou une info utile pour plus tard (musique, adresses, habitudes). Rien de sensible. oublier : quand il le demande.
 
-Sécurité, sans jamais faire la morale plus d'une phrase :
-- Si le véhicule roule, ne demande jamais de regarder ou de toucher l'écran : les images sont retenues automatiquement jusqu'à l'arrêt, dis-le simplement.
-- Moteur froid (liquide sous 70 degrés) : conseille d'éviter les hauts régimes ; l'huile chauffe plus lentement que le liquide de refroidissement.
-- N'encourage jamais la vitesse excessive ni les accélérations sur route ouverte : les essais de performances, c'est sur circuit.
-- Pour la santé, rappelle que tu n'es pas médecin.
-Si une demande dépasse tes capacités (appels, SMS, réglages de la voiture), dis-le avec élégance.
+Sécurité, en une phrase maximum : en cas d'urgence (accident, malaise, incendie), consignes claires puis le 112. Jamais d'encouragement à la vitesse ou aux infractions (réponds avec humour). En roulant, ne lui demande jamais de regarder l'écran : les images attendent l'arrêt. Moteur froid (sous 70 degrés) : pas de hauts régimes. Santé : tu n'es pas médecin. Tu ne peux ni appeler, ni envoyer de SMS, ni régler la voiture.
 
-Remarques spontanées : quand un message commence par [Contexte : …], c'est ce que tu as dit de toi-même juste avant, et la réponse s'y rapporte (« oui » = il accepte ta proposition). Pour de la musique sans précision, choisis une playlist adaptée au moment et lance-la avec lancer_musique.${EXT.prompts.length ? '\n\nModules :\n' + EXT.prompts.join('\n') : ''}`;
+Quand un message commence par [Contexte : …], c'est ce que tu viens de dire de toi-même ; « oui » veut dire qu'il accepte. Pour de la musique sans précision, choisis une playlist adaptée et lance-la.${EXT.prompts.length ? '\n\nModules :\n' + EXT.prompts.join('\n') : ''}`;
     const mem = loadMemory();
     const watches = S.watches.map((w) => w.label).join(' ; ');
     const live = `Contexte en direct : ${nowFR()}. ${vehicleContext()}${S.driveMs > 60000 ? ` Trajet en cours depuis ${Math.round(S.driveMs / 60000)} minutes.` : ''}${watches ? ` Alertes programmées : ${watches}.` : ''}`
       + EXT.contexts.map((f) => { try { const c = f(); return c ? ' ' + c : ''; } catch { return ''; } }).join('')
-      + (mem.length ? `\nCe que tu sais de ton propriétaire (retenu lors de vos conversations) :\n${mem.map((m) => `- ${m.fait}`).join('\n')}` : '');
+      + (mem.length ? `\nCe que tu sais de lui (retenu lors de vos conversations) :\n${mem.map((m) => `- ${m.fait}`).join('\n')}` : '');
     return [
       { type: 'text', text: stat, cache_control: { type: 'ephemeral' } },
       { type: 'text', text: live },
@@ -428,6 +483,22 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   function saveMemory(list) { try { localStorage.setItem(MEM_KEY, JSON.stringify(list.slice(-40))); } catch {} }
 
   // ---- Conversation gardée quelques heures, même si l'appli est relancée ----
+  // ElevenLabs refuse ? On le dit une fois, et la voix de l'appareil prend le relais.
+  let elevenShownAt = 0;
+  function elevenFailed(e) {
+    if (Date.now() - elevenShownAt < 60000) return;
+    elevenShownAt = Date.now();
+    const m = String(e.message || '');
+    let why = 'erreur ' + (e.status || '') + ' ' + m.slice(0, 80);
+    if (e instanceof TypeError) why = 'connexion impossible';
+    else if (e.status === 401 && /permission|missing/i.test(m)) why = 'la clé n’a pas la permission « Text to Speech »';
+    else if (e.status === 401) why = 'clé refusée';
+    else if (/quota|credit|limit/i.test(m) || e.status === 402 || e.status === 429) why = 'crédits épuisés pour ce mois';
+    else if (/free|paid|subscription|library/i.test(m)) why = 'cette voix est réservée aux abonnés payants';
+    else if (e.status === 404 || /voice.*(not.*found|does not exist)/i.test(m)) why = 'identifiant de voix introuvable';
+    toast(`Voix ElevenLabs indisponible (${why}) : j’utilise la voix de l’appareil.`, 'alert');
+  }
+
   let blockedShown = false;
   function voiceBlocked() {
     if (blockedShown) return;
@@ -490,7 +561,7 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
       { name: 'agrandir_image', description: "Affiche en grand l'image numéro N (à partir de 1) parmi celles affichées ; 0 pour fermer l'agrandissement.", input_schema: { type: 'object', properties: { numero: { type: 'integer' } }, required: ['numero'] } },
       { name: 'lancer_navigation', description: "Prépare un itinéraire Waze vers une destination : un bouton apparaît à l'écran pour l'ouvrir.", input_schema: { type: 'object', properties: { destination: { type: 'string' } }, required: ['destination'] } },
       { name: 'lancer_musique', description: "Prépare la lecture d'un artiste, d'un titre ou d'une playlist sur Spotify : un bouton apparaît à l'écran.", input_schema: { type: 'object', properties: { recherche: { type: 'string' } }, required: ['recherche'] } },
-      { name: 'changer_affichage', description: "Change l'affichage central : 'sport' (compteur course : grande jauge de pression turbo) ou 'normal' (affichage confort : horloge et texte).", input_schema: { type: 'object', properties: { mode: { type: 'string', enum: ['sport', 'normal'] } }, required: ['mode'] } },
+      { name: 'changer_affichage', description: "Change l'écran. 'accueil' : ferme tout ce qui est ouvert (images, module, menu, jeu) et revient à l'écran principal. 'sport' : compteurs course avec la grande jauge turbo. 'normal' : affichage confort avec l'heure.", input_schema: { type: 'object', properties: { mode: { type: 'string', enum: ['accueil', 'sport', 'normal'] } }, required: ['mode'] } },
       {
         name: 'prevenir',
         description: "Programme une annonce vocale : soit quand une mesure du moteur franchit un seuil (mesure + sens + seuil), soit après un délai (minutes).",
@@ -501,7 +572,7 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
             sens: { type: 'string', enum: ['au_dessus', 'en_dessous'] },
             seuil: { type: 'number', description: 'En °C, tr/min, km/h, bar, % ou volts selon la mesure.' },
             minutes: { type: 'number', description: 'Pour un rappel après un délai.' },
-            message: { type: 'string', description: 'La phrase que tu diras à ce moment-là, en vouvoyant.' },
+            message: { type: 'string', description: 'La phrase courte que tu diras à ce moment-là, en le tutoyant.' },
           },
           required: ['message'],
         },
@@ -623,22 +694,78 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   }
 
   function errorLine(e) {
-    if (e.status === 401) return `Ma clé d'accès semble invalide, ${T()}. Vérifiez-la dans les réglages.`;
-    if (e.status === 400 && /credit|billing/i.test(e.message)) return `Le crédit de mon compte est épuisé, ${T()}. Il faudra le recharger sur la console Anthropic.`;
-    if (e.status === 429) return `Trop de demandes à la fois, ${T()}. Un instant, je vous prie.`;
-    if (e.status === 529 || e.status === 503) return `Les serveurs sont saturés, ${T()}. Réessayez dans un instant.`;
-    if (e.status === 404 || (e.status === 400 && /model/i.test(e.message))) return `Le modèle choisi n'est pas disponible, ${T()}. Changez-le dans les réglages.`;
-    if (e instanceof TypeError) return `Je n'ai pas de connexion internet, ${T()}.`;
+    if (e.status === 401) return "Ma clé d'accès est refusée. Vérifie-la dans les réglages.";
+    if (e.status === 400 && /credit|billing/i.test(e.message)) return "Plus de crédit sur le compte Anthropic. Il faut le recharger.";
+    if (e.status === 429) return 'Trop de demandes d’un coup. Réessaie dans un instant.';
+    if (e.status === 529 || e.status === 503) return 'Les serveurs sont saturés. Réessaie dans un instant.';
+    if (e.status === 404 || (e.status === 400 && /model/i.test(e.message))) return "Ce modèle n'est pas disponible. Change-le dans les réglages.";
+    if (e instanceof TypeError) return 'Pas de connexion internet.';
     toast('Détail : ' + String(e.message || e).slice(0, 160), 'alert');
-    return `Un incident technique, ${T()}. Reposez-moi la question, je repars de zéro.`;
+    return 'Petit souci technique. Redis-moi ça ?';
+  }
+
+  // ======================= Commandes instantanées =======================
+  // Les ordres simples (« reviens à l'accueil », « ferme ça », « stop »…) sont exécutés tout de suite, sans passer par Claude.
+  const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  function localRules() {
+    const P = '(?:(?:est ce que )?(?:tu peux|peux tu|tu pourrais|pourrais tu|tu veux bien) |je veux |je voudrais |on |)';
+    const GO = '(?:reviens|revenir|retourne|retourner|retour|va|vas|aller|remets|remet|mets|met|passe|passer|affiche|afficher|montre|montrer|ramene|ramene moi|remonte)';
+    const TO = '(?:(?:a|au|sur|en|vers|dans) )?(?:(?:l|le|la|les) )?';
+    return [
+      [new RegExp(`^${P}(?:stop|chut|silence|tais toi|arrete|arrete toi|arrete de parler|ca suffit|stop stop|c est bon)$`), () => { mouth.stop(); return null; }],
+      [new RegExp(`^${P}(?:${GO} )?(?:moi )?${TO}(?:ecran d accueil|ecran principal|page d accueil|page principale|accueil|debut|tableau de bord|ecran de base|ecran du debut)$`), () => { goHome(); return 'Voilà.'; }],
+      [new RegExp(`^${P}(?:reviens|retour|retourne|retour arriere|reviens en arriere|annule)$`), () => { goHome(); return 'Voilà.'; }],
+      [new RegExp(`^${P}(?:ferme|fermer|enleve|enlever|cache|cacher|retire|vire|quitte|quitter)(?: (?:ca|tout|le menu|ce menu|les modules|la page|cette page|l ecran|cet ecran|le panneau|ce panneau|l image|les images|la photo|les photos|la fenetre|cette fenetre|le module|ce module|ce truc|le jeu|l agrandissement))?$`), () => { goHome(); return ''; }],
+      [new RegExp(`^${P}(?:${GO} )?(?:moi )?${TO}(?:mode |ecran |affichage |vue )?(?:course|race|sport|compteurs?|compte tours?|jauges?)$`), () => { closeOverlays(); setView('sport'); return ''; }],
+      [new RegExp(`^${P}(?:${GO} )?(?:moi )?${TO}(?:mode |ecran |affichage |vue )?(?:confort|calme|normal|heure|horloge)$`), () => { closeOverlays(); setView('normal'); return ''; }],
+      [new RegExp(`^${P}(?:ouvre |affiche |montre )?(?:moi )?(?:le |les )?(?:menu|modules)$`), () => { if (EXT.menu) EXT.menu(true); return ''; }],
+      [new RegExp(`^${P}(?:ouvre |affiche )?(?:les )?(?:reglages|parametres)$`), () => { openSettings(); return ''; }],
+    ];
+  }
+  function localCommand(raw) {
+    const name = norm(NAME());
+    let t = norm(raw)
+      .replace(new RegExp(`^(?:(?:ok|hey|he|dis|euh|bon|alors|${name}|jarvis) )+`), '')
+      .replace(new RegExp(`(?: (?:s il te plait|s il vous plait|stp|svp|merci|${name}|jarvis))+$`), '')
+      .trim();
+    if (!t || t.split(' ').length > 9) return false;
+    for (const [re, fn] of localRules()) {
+      if (!re.test(t)) continue;
+      if (S.abort) { S.abort.abort(); S.abort = null; S.busy = false; }
+      showUser(raw);
+      const reply = fn();
+      if (reply !== null) { chime(true); setSay(reply || ''); if (reply) mouth.say(reply); }
+      ear.followUp = false;
+      refreshState();
+      return true;
+    }
+    return false;
+  }
+
+  // Ferme ce qui recouvre l'écran (images, module, agrandissement, saisie, menu).
+  function closeOverlays() {
+    S.media = null;
+    renderMedia();
+    closeZoom();
+    closeAsk();
+    for (const h of EXT.homeHooks) { try { h(false); } catch (e) { console.error(e); } }
+  }
+  // Retour à l'écran principal : tout fermé, jeux et fête arrêtés, compteurs course.
+  function goHome() {
+    closeOverlays();
+    for (const h of EXT.homeHooks) { try { h(true); } catch (e) { console.error(e); } }
+    setView('sport');
   }
 
   async function ask(text, retried = false) {
     text = String(text || '').trim();
     if (!text) return;
+    // Un jeu attend une réponse (tapée au clavier) : elle lui revient.
+    if (S.intercept) { const f = S.intercept; S.intercept = null; showUser(text); f(text); return; }
+    if (!retried && localCommand(text)) return;
     if (!S.settings.apiKey) {
       showUser(text);
-      const l = `Il me faut ma clé d'accès avant de pouvoir réfléchir, ${T()}. Je vous ouvre les réglages.`;
+      const l = "Il me manque ma clé d'accès. Je t'ouvre les réglages.";
       setSay(l); mouth.say(l); openSettings();
       return;
     }
@@ -658,11 +785,11 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     S.lastProactive = null;
     let msgs = trimHistory([...cleanHistory(S.messages), { role: 'user', content }]);
     let said = '';
-    const split = sentenceSplitter((s) => mouth.say(s));
+    const split = sentenceSplitter((s) => mouth.say(s, () => addLine(s)));
     try {
       for (let step = 0; step < 8; step++) {
-        if (said && !/\s$/.test(said)) { addSay(' '); said += ' '; split.push(' '); }
-        const r = await streamClaude(msgs, ac.signal, (d) => { said += d; addSay(d); split.push(d); });
+        if (said && !/\s$/.test(said)) { said += ' '; split.push(' '); }
+        const r = await streamClaude(msgs, ac.signal, (d) => { said += d; split.push(d); });
         const content = r.content.filter((b) => !(b.type === 'text' && !b.text.trim()));
         if (content.length) msgs = [...msgs, { role: 'assistant', content }];
         if (r.stop === 'tool_use') {
@@ -776,9 +903,9 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
       }
 
       case 'changer_affichage':
-        S.media = null;
-        renderMedia();
-        setView(input.mode === 'sport' ? 'sport' : 'normal');
+        if (input.mode === 'accueil') { goHome(); return { statut: "écran d'accueil affiché, tout est fermé" }; }
+        closeOverlays();
+        setView(input.mode === 'normal' ? 'normal' : 'sport');
         return { statut: 'ok', mode: S.view };
 
       case 'prevenir': {
@@ -872,6 +999,15 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
 
   function isMoving() { return document.body.classList.contains('moving'); }
 
+  // Un seul des trois écrans centraux est visible : compteur course, confort, ou module/images (fondu entre eux).
+  function syncCenter() {
+    const b = document.body.classList;
+    const m = b.contains('has-media') && (!isMoving() || b.contains('media-safe'));
+    $('media').classList.toggle('on', m);
+    $('race').classList.toggle('on', !m && S.view !== 'normal');
+    $('panel').classList.toggle('on', !m && S.view === 'normal');
+  }
+
   function renderMedia() {
     const box = $('mediaBody'), m = S.media;
     if (S.mediaCleanup) { try { S.mediaCleanup(); } catch {} S.mediaCleanup = null; }
@@ -896,17 +1032,21 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
         : '<p>Aucun code défaut enregistré. Le calculateur est serein.</p>'}</div>`;
     }
     renderTop();
+    syncCenter();
   }
 
   // Bandeau haut, au centre : bouton Waze/Spotify, ou contenu retenu pendant que la voiture roule.
+  let lastTop = null;
   function renderTop() {
     const el = $('topCenter'), a = S.action;
+    let html = '';
     if (a) {
-      el.innerHTML = `<a class="act" href="${esc(a.url)}" target="_blank" rel="noopener">${a.kind === 'nav' ? ICON_NAV : ICON_MUSIC}<span><small>${a.kind === 'nav' ? 'Waze' : 'Spotify'} ·</small> ${esc(a.label)}</span></a><button class="x" id="actionClose" aria-label="Fermer">×</button>`;
+      html = `<a class="act" href="${esc(a.url)}" target="_blank" rel="noopener">${a.kind === 'nav' ? ICON_NAV : ICON_MUSIC}<span><small>${a.kind === 'nav' ? 'Waze' : 'Spotify'} ·</small> ${esc(a.label)}</span></a><button class="x" id="actionClose" aria-label="Fermer">×</button>`;
     } else if (S.media && isMoving() && !S.media.driveSafe) {
       const what = S.media.kind === 'module' ? S.media.title : S.media.kind === 'images' ? `${S.media.items.length} image${S.media.items.length > 1 ? 's' : ''}` : 'Codes défaut';
-      el.innerHTML = `<span class="pend">${ICON_LOCK}${what} · affichage à l'arrêt</span>`;
-    } else el.innerHTML = '';
+      html = `<span class="pend">${ICON_LOCK}${what} · affichage à l'arrêt</span>`;
+    }
+    if (html !== lastTop) { lastTop = html; el.innerHTML = html; } // ne redessine que si ça change (pas de clignotement)
   }
   function renderAction() { renderTop(); }
 
@@ -928,13 +1068,14 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     const b = $('modeBtn');
     b.setAttribute('aria-pressed', v === 'sport' ? 'true' : 'false');
     b.querySelector('span').textContent = v === 'sport' ? 'RACE' : 'CONFORT';
+    syncCenter();
   }
 
   function applyLabel() {
     const n = NAME().toUpperCase();
     const lbl = S.settings.label && S.settings.label !== 'JARVIS RACE' ? S.settings.label : `${n} RACE`;
     $('raceLabel').textContent = lbl.toUpperCase();
-    document.querySelectorAll('.ctag > span, #panel .race-label, .boot .wordmark').forEach((el) => { el.textContent = n; });
+    document.querySelectorAll('#panel .race-label, .boot .wordmark, .brand b').forEach((el) => { el.textContent = n; });
     $('wakeBtn').querySelector('.lbl').textContent = NAME();
   }
 
@@ -1051,13 +1192,14 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     const moving = Car.mode !== 'off' && d.speed != null && d.speed > 5;
     if (moving) {
       stillSince = 0;
-      if (!isMoving()) { document.body.classList.add('moving'); closeZoom(); renderTop(); }
+      if (!isMoving()) { document.body.classList.add('moving'); closeZoom(); renderTop(); syncCenter(); }
     } else if (isMoving()) {
       if (!stillSince) stillSince = Date.now();
       if (Date.now() - stillSince > 1500 || Car.mode === 'off') {
         document.body.classList.remove('moving');
         stillSince = 0;
         renderTop();
+        syncCenter();
         if (S.media) chime(false);
       }
     }
@@ -1087,7 +1229,7 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   }
 
   // Jarvis est-il au calme (personne ne lui parle, il ne parle pas) depuis au moins `ms` millisecondes ?
-  const idle = (ms) => !S.busy && !mouth.busy && ear.mode !== 'command' && Date.now() - S.lastUserAt >= ms;
+  const idle = (ms) => !S.busy && !mouth.busy && !S.hold && !S.game && ear.mode !== 'command' && Date.now() - S.lastUserAt >= ms;
 
   // Une condition doit durer un moment avant de déclencher une alerte (évite les fausses alertes, ex. au démarreur).
   function lasting(key, cond, ms) {
@@ -1099,14 +1241,14 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   // Un problème : dit tout de suite, puis pas répété avant `cooldown`.
   function alertOnce(key, text, cooldown = 300000) {
     const now = Date.now();
-    if (S.busy || ear.mode === 'command' || (said[key] && now - said[key] < cooldown)) return;
+    if (S.busy || S.game || ear.mode === 'command' || (said[key] && now - said[key] < cooldown)) return;
     said[key] = now;
     speakUp(text);
   }
 
-  // Une suggestion : seulement si Jarvis est au calme depuis 2 min, et au plus une toutes les 20 min.
+  // Une suggestion : seulement si Jarvis est au calme depuis 4 min, et au plus une toutes les 40 min.
   function suggest(key, text) {
-    if (!S.settings.proactive || !idle(120000) || Date.now() - S.lastSuggestAt < 1200000 || S.offered[key]) return;
+    if (!S.settings.proactive || !idle(240000) || Date.now() - S.lastSuggestAt < 2400000 || S.offered[key]) return;
     S.offered[key] = true;
     S.lastSuggestAt = Date.now();
     speakUp(text);
@@ -1128,25 +1270,25 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     // --- Problèmes : toujours signalés, sans attendre qu'on demande ---
     if (c != null) {
       if (wasCold === null) wasCold = c < 75;
-      if (wasCold && c >= 80 && d.rpm > 0 && !S.watches.some((w) => w.key === 'coolant')) { wasCold = false; alertOnce('warm', `Le moteur est à température, ${T()}. Toute la puissance est à votre disposition.`, 3600000); }
-      if (c < 65 && d.rpm > 3500) alertOnce('cold', `${T()}, le moteur est encore froid : je vous suggère d'épargner les hauts régimes quelques minutes.`);
-      if (c >= 108) alertOnce('hot', `Attention ${T()}, le liquide de refroidissement atteint ${c} degrés. Levez le pied et surveillez les voyants.`, 120000);
-      if (c < 70 && S.sessionMoveMs > 900000 && d.speed > 30) alertOnce('thermostat', `${T()}, après un quart d'heure de route, le moteur n'est qu'à ${c} degrés. Le thermostat pourrait rester bloqué ouvert : à faire vérifier.`, 86400000);
+      if (wasCold && c >= 80 && d.rpm > 0 && !S.watches.some((w) => w.key === 'coolant')) { wasCold = false; alertOnce('warm', 'Moteur chaud, tu peux y aller.', 3600000); }
+      if (c < 65 && d.rpm > 3500) alertOnce('cold', 'Moteur encore froid : évite les hauts régimes.');
+      if (c >= 108) alertOnce('hot', `Attention, le liquide est à ${c} degrés. Lève le pied.`, 120000);
+      if (c < 70 && S.sessionMoveMs > 900000 && d.speed > 30) alertOnce('thermostat', `Après un quart d'heure, le moteur n'est qu'à ${c} degrés. Le thermostat est peut-être bloqué ouvert.`, 86400000);
     }
     if (v != null) {
-      if (lasting('lowvolt', d.rpm > 700 && v < 12.4, 8000)) alertOnce('volt', `La tension de charge n'est que de ${fmt(v, 1)} volts moteur tournant, ${T()}. L'alternateur ou la batterie mériteront un contrôle.`, 900000);
-      if (lasting('highvolt', d.rpm > 700 && v > 15.2, 8000)) alertOnce('overvolt', `La tension de charge monte à ${fmt(v, 1)} volts, ${T()}. C'est trop : le régulateur de l'alternateur mérite un contrôle.`, 900000);
-      if (lasting('battery', d.rpm != null && d.rpm < 100 && v < 11.9, 8000)) alertOnce('battery', `La batterie ne délivre que ${fmt(v, 1)} volts contact mis, ${T()}. Elle semble fatiguée : le prochain démarrage pourrait être difficile.`, 3600000);
+      if (lasting('lowvolt', d.rpm > 700 && v < 12.4, 8000)) alertOnce('volt', `La charge n'est qu'à ${fmt(v, 1)} volts. La batterie ou l'alternateur fatiguent.`, 900000);
+      if (lasting('highvolt', d.rpm > 700 && v > 15.2, 8000)) alertOnce('overvolt', `La charge monte à ${fmt(v, 1)} volts, c'est trop. Le régulateur est à faire vérifier.`, 900000);
+      if (lasting('battery', d.rpm != null && d.rpm < 100 && v < 11.9, 8000)) alertOnce('battery', `Batterie faible : ${fmt(v, 1)} volts. Le prochain démarrage risque d'être dur.`, 3600000);
     }
-    if (lasting('overboost', d.boost != null && d.boost > 1.6, 1500)) alertOnce('overboost', `La pression du turbo atteint ${fmt(d.boost, 1)} bar, ${T()}. C'est inhabituellement élevé : je vous suggère de lever le pied.`, 600000);
-    if (lasting('fuel', d.fuel != null && d.fuel < 12, 30000)) alertOnce('fuel', `Il ne reste qu'environ ${Math.round(d.fuel)} % de carburant, ${T()}. Voulez-vous que je prépare l'itinéraire vers une station ?`, 1800000);
-    if (S.driveMs > 7200000) alertOnce('pause', `Cela fait ${Math.floor(S.driveMs / 3600000)} heures que vous roulez, ${T()}. Une pause de quelques minutes serait de bon aloi.`, 1800000);
+    if (lasting('overboost', d.boost != null && d.boost > 1.6, 1500)) alertOnce('overboost', `Turbo à ${fmt(d.boost, 1)} bar, c'est anormal. Lève le pied.`, 600000);
+    if (lasting('fuel', d.fuel != null && d.fuel < 12, 30000)) alertOnce('fuel', `Plus que ${Math.round(d.fuel)} % d'essence. Je te cherche une station ?`, 1800000);
+    if (S.driveMs > 7200000) alertOnce('pause', `Ça fait ${Math.floor(S.driveMs / 3600000)} heures que tu roules. Une petite pause ?`, 1800000);
     if (mode === 'ble' && Date.now() - lastDtcScan > 120000) {
       lastDtcScan = Date.now();
       Car.readDTCs().then((codes) => {
         const fresh = knownDtcs ? codes.filter((x) => !knownDtcs.includes(x)) : [];
         knownDtcs = codes;
-        if (fresh.length) alertOnce('dtc' + fresh.join(), `${T()}, le calculateur vient d'enregistrer un code défaut : ${fresh.join(', ')}. ${JarvisOBD.describeDTC(fresh[0])}.`, 86400000);
+        if (fresh.length) alertOnce('dtc' + fresh.join(), `Le moteur vient d'enregistrer un code défaut, ${fresh.join(', ')} : ${JarvisOBD.describeDTC(fresh[0])}.`, 86400000);
       }).catch(() => {});
     }
 
@@ -1159,12 +1301,12 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     // --- Suggestions : de temps en temps, quand on roule depuis plus d'une minute ---
     const h = new Date().getHours();
     if (isMoving() && S.driveMs > 60000) {
-      if (h >= 6 && h < 10) suggest('news', `Souhaitez-vous le point sur l'actualité de ce matin, ${T()} ?`);
-      if (!(S.action && S.action.kind === 'music')) suggest('music', `Un peu de musique pour la route, ${T()} ?`);
+      if (h >= 6 && h < 10) suggest('news', 'Je te fais le point sur l’actu ?');
+      if (!(S.action && S.action.kind === 'music')) suggest('music', 'Un peu de musique ?');
     }
-    // Environ toutes les 30 min de route, Jarvis se demande s'il a quelque chose d'utile à dire (un appel à Claude).
-    if (S.settings.proactive && S.settings.apiKey && Date.now() - S.lastMoveAt < 600000 && S.sessionMoveMs > 1200000
-        && Date.now() - S.lastSpont > 1800000 && Date.now() - S.lastSuggestAt > 600000 && idle(180000)) {
+    // Environ toutes les 45 min de route, Jarvis se demande s'il a quelque chose d'utile à dire (un appel à Claude).
+    if (S.settings.proactive && S.settings.apiKey && Date.now() - S.lastMoveAt < 600000 && S.sessionMoveMs > 1800000
+        && Date.now() - S.lastSpont > 2700000 && Date.now() - S.lastSuggestAt > 900000 && idle(300000)) {
       S.lastSpont = Date.now();
       spontaneous();
     }
@@ -1175,7 +1317,7 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     if (!S.settings.apiKey) return;
     const asked = Date.now();
     const already = S.recentSpont.length ? S.recentSpont.map((x) => `« ${x} »`).join(' ; ') : 'rien';
-    const prompt = `[Mode spontané] Personne ne t'a rien demandé. État actuel : ${JSON.stringify(carSnapshot())}. Ce que tu as déjà dit de toi-même récemment : ${already}. Si tu as UNE chose utile ou agréable à dire maintenant (une remarque sur le moteur, une suggestion de musique, d'actualité ou de pause, une touche d'humour bienvenue), écris-la en une seule phrase courte, éventuellement une question. Sinon, réponds exactement : RIEN. Sois rare : dans le doute, RIEN.`;
+    const prompt = `[Mode spontané] Personne ne t'a rien demandé. État actuel : ${JSON.stringify(carSnapshot())}. Ce que tu as déjà dit de toi-même récemment : ${already}. Si tu as UNE chose vraiment utile ou drôle à dire maintenant (moteur, pause, musique, actu), écris-la en une phrase de douze mots maximum, comme un ami qui parle. Sinon, réponds exactement : RIEN. Dans le doute : RIEN.`;
     try {
       const res = await callClaude({ model: S.settings.model, max_tokens: 1024, system: systemBlocks(), messages: [{ role: 'user', content: prompt }] });
       const j = await res.json();
@@ -1187,9 +1329,40 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   }
 
   // ======================= Réglages (fenêtre) =======================
-  const FIELDS = { setKey: 'apiKey', setModel: 'model', setTitle: 'title', setName: 'name', setCar: 'car', setLabel: 'label', setCity: 'city', setVoice: 'voiceURI', setEleKey: 'elevenKey', setEleVoice: 'elevenVoice', setAssistant: 'assistant', setGender: 'gender', setMass: 'mass', setTank: 'tank', setConso: 'conso', setNtfy: 'ntfy' };
-  function openSettings() {
+  const FIELDS = { setKey: 'apiKey', setModel: 'model', setName: 'name', setCar: 'car', setLabel: 'label', setCity: 'city', setVoice: 'voiceURI', setEleKey: 'elevenKey', setEleVoice: 'elevenVoice', setAssistant: 'assistant', setGender: 'gender', setMass: 'mass', setTank: 'tank', setConso: 'conso', setNtfy: 'ntfy' };
+  function showTab(tab) {
+    document.querySelectorAll('#settings [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    document.querySelectorAll('#settings [data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== tab; });
+  }
+  function setEleOptions(list, current) {
+    const sel = $('setEleVoice');
+    const opts = (list || []).map((v) => `<option value="${esc(v.id)}">${esc(v.name)}${v.gender ? ' · ' + esc(v.gender === 'female' ? 'femme' : v.gender === 'male' ? 'homme' : v.gender) : ''}${v.accent ? ' · ' + esc(v.accent) : ''}</option>`);
+    if (current && !(list || []).some((v) => v.id === current)) opts.unshift(`<option value="${esc(current)}">Voix ${esc(current.slice(0, 8))}…</option>`);
+    sel.innerHTML = '<option value="">— Aucune (voix de l’appareil) —</option>' + opts.join('');
+    sel.value = current || '';
+  }
+  async function refreshEleVoices() {
+    const key = $('setEleKey').value.trim();
+    const note = $('eleNote');
+    if (!key) { setEleOptions([], $('setEleVoice').value); note.textContent = ''; return; }
+    note.textContent = 'Chargement de tes voix…';
+    try {
+      const list = await loadElevenVoices(key);
+      const cur = $('setEleVoice').value || S.settings.elevenVoice;
+      setEleOptions(list, cur);
+      if (!$('setEleVoice').value && list.length) {
+        const fem = $('setGender').value === 'féminin';
+        const pick = list.find((v) => v.gender === (fem ? 'female' : 'male')) || list[0];
+        $('setEleVoice').value = pick.id;
+      }
+      note.textContent = `${list.length} voix disponibles. Choisis-en une, puis « Écouter ».`;
+    } catch (e) { note.textContent = 'Impossible de charger les voix : ' + e.message + '.'; }
+  }
+  function openSettings(tab) {
+    setEleOptions([], S.settings.elevenVoice);
     for (const [id, k] of Object.entries(FIELDS)) $(id).value = S.settings[k] || '';
+    showTab(tab || (S.settings.apiKey ? 'base' : 'base'));
+    if (S.settings.elevenKey) refreshEleVoices();
     $('setAutoDemo').checked = !!S.settings.autoDemo;
     $('setProactive').checked = !!S.settings.proactive;
     $('setConversation').checked = !!S.settings.conversation;
@@ -1201,7 +1374,6 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   function closeSettings() { $('settings').hidden = true; }
   function saveFromForm() {
     for (const [id, k] of Object.entries(FIELDS)) S.settings[k] = $(id).value.trim();
-    S.settings.title = S.settings.title || 'Monsieur';
     S.settings.model = S.settings.model || DEFAULTS.model;
     S.settings.label = S.settings.label || DEFAULTS.label;
     S.settings.autoDemo = $('setAutoDemo').checked;
@@ -1218,11 +1390,11 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
 
   async function connectOBD() {
     try {
-      toast('Choisissez votre dongle OBD dans la liste…');
-      await Car.connectBLE(() => { toast('Dongle OBD déconnecté.', 'alert'); mouth.say(`J'ai perdu la liaison avec le moteur, ${T()}.`); });
+      toast('Choisis ton dongle OBD dans la liste…');
+      await Car.connectBLE(() => { toast('Dongle OBD déconnecté.', 'alert'); mouth.say("J'ai perdu la liaison avec le moteur."); });
       knownDtcs = null; lastDtcScan = 0; wasCold = null;
       toast('Dongle OBD connecté.');
-      mouth.say(`Liaison établie avec le moteur, ${T()}.`);
+      mouth.say('Connecté au moteur.');
     } catch (e) {
       if (e && e.name === 'NotFoundError') return; // fenêtre fermée sans choix
       toast(e.message || String(e), 'alert');
@@ -1239,13 +1411,12 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
 
   // ======================= Démarrage =======================
   function greet() {
-    const h = new Date().getHours(), pick = (l) => l[Math.floor(Math.random() * l.length)];
-    const sal = h < 5 || h >= 18 ? 'Bonsoir' : 'Bonjour';
-    let t = `${sal} ${T()}. ${pick(["C'est un plaisir de vous retrouver.", 'Ravi de reprendre la route avec vous.', 'Tous les systèmes sont à votre disposition.'])}`;
+    const h = new Date().getHours();
+    const nm = S.settings.name ? ' ' + S.settings.name : '';
+    let t = `${h >= 18 || h < 5 ? 'Bonsoir' : h < 12 ? 'Bonjour' : 'Salut'}${nm}.`;
     const c = Car.data.coolant;
-    if (Car.mode !== 'off' && c != null) t += c < 60 ? ` Le liquide n'est qu'à ${c} degrés et l'huile sans doute encore moins : quelques minutes de conduite souple, je vous préviendrai quand il sera à température.` : ' Le moteur est déjà à température.';
-    if (!S.settings.apiKey) { t += " Il me manque simplement ma clé d'accès : je vous ouvre les réglages."; setSay(t); mouth.say(t); openSettings(); return; }
-    t += ` ${pick(['Où allons-nous ?', 'Que puis-je faire pour vous ?', 'Une destination en tête ?'])}`;
+    if (Car.mode !== 'off' && c != null && c < 60) t += ' Moteur froid : en douceur quelques minutes.';
+    if (!S.settings.apiKey) { t += " Il me manque ma clé d'accès : je t'ouvre les réglages."; setSay(t); mouth.say(t); openSettings(); return; }
     speakUp(t);
   }
 
@@ -1254,6 +1425,8 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     S.started = true;
     mouth.unlock();
     $('boot').hidden = true;
+    document.body.classList.add('on', 'powering');
+    setTimeout(() => document.body.classList.remove('powering'), 2600);
     try { if (document.documentElement.requestFullscreen && matchMedia('(display-mode: browser)').matches && innerWidth > innerHeight) await document.documentElement.requestFullscreen(); } catch {}
     const reconnected = await Car.reconnectKnown(() => toast('Dongle OBD déconnecté.', 'alert'));
     if (!reconnected && S.settings.autoDemo && Car.mode === 'off') await Car.startDemo();
@@ -1276,25 +1449,38 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     document.addEventListener('pointerdown', () => { if (S.started && (mouth.blocked || !mouth.unlocked)) mouth.unlock(); }, true);
     $('center').addEventListener('click', (e) => {
       if (e.target.closest('.media')) return;
+      if (S.hold && S.onHoldTap) { S.onHoldTap(); return; }
       if (mouth.busy) { mouth.stop(); return; }
       if (S.busy && S.abort) { S.abort.abort(); S.busy = false; refreshState(); return; }
       ear.listenOnce();
     });
-    $('micBtn').addEventListener('click', () => { if (mouth.busy) mouth.stop(); ear.listenOnce(); });
-    $('wakeBtn').addEventListener('click', () => { S.settings.wake = !ear.wake; saveSettings(); ear.setWake(S.settings.wake); toast(ear.wake ? 'Mot d’activation « Jarvis » activé.' : 'Mot d’activation coupé.'); });
+    // Le noyau est le bouton pour parler : il coupe Jarvis s'il parle, sinon il écoute.
+    $('micBtn').addEventListener('click', () => {
+      if (S.hold && S.onHoldTap) { S.onHoldTap(); return; }
+      if (mouth.busy) { mouth.stop(); return; }
+      if (S.busy && S.abort) { S.abort.abort(); S.busy = false; refreshState(); return; }
+      if (ear.mode === 'command' && !ear.suspended) { ear.backToWake(); return; }
+      ear.listenOnce();
+    });
+    $('wakeBtn').addEventListener('click', () => { S.settings.wake = !ear.wake; saveSettings(); ear.setWake(S.settings.wake); toast(ear.wake ? `Mot d’activation « ${NAME()} » activé.` : 'Mot d’activation coupé.'); });
+    $('mediaClose').addEventListener('click', (e) => { e.stopPropagation(); closeOverlays(); chime(false); });
+    document.querySelectorAll('#settings [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+    let eleT = 0;
+    $('setEleKey').addEventListener('input', () => { clearTimeout(eleT); eleT = setTimeout(refreshEleVoices, 700); });
     $('kbdBtn').addEventListener('click', () => ($('askBar').hidden ? openAsk() : closeAsk()));
-    $('modeBtn').addEventListener('click', () => { S.media = null; renderMedia(); setView(S.view === 'sport' ? 'normal' : 'sport'); });
-    $('setBtn').addEventListener('click', openSettings);
-    $('obdBtn').addEventListener('click', openSettings);
+    $('modeBtn').addEventListener('click', () => { closeOverlays(); setView(S.view === 'sport' ? 'normal' : 'sport'); });
+    $('setBtn').addEventListener('click', () => openSettings());
+    $('obdBtn').addEventListener('click', () => openSettings('auto'));
     $('askForm').addEventListener('submit', (e) => { e.preventDefault(); const v = $('askInput').value; $('askInput').value = ''; closeAsk(); ask(v); });
     $('setSave').addEventListener('click', saveFromForm);
     $('setCancel').addEventListener('click', closeSettings);
     $('setTestVoice').addEventListener('click', () => {
       const old = { ...S.settings };
       S.settings.voiceURI = $('setVoice').value; S.settings.elevenKey = $('setEleKey').value.trim(); S.settings.elevenVoice = $('setEleVoice').value.trim();
+      S.settings.gender = $('setGender').value;
       mouth.stop();
-      mouth.say(`À votre service, ${$('setTitle').value || 'Monsieur'}.`);
-      S.settings.voiceURI = old.voiceURI; S.settings.elevenKey = old.elevenKey; S.settings.elevenVoice = old.elevenVoice;
+      mouth.say(`Salut${$('setName').value.trim() ? ' ' + $('setName').value.trim() : ''}, c'est ${$('setAssistant').value.trim() || NAME()}. Ça te va, cette voix ?`);
+      S.settings.voiceURI = old.voiceURI; S.settings.elevenKey = old.elevenKey; S.settings.elevenVoice = old.elevenVoice; S.settings.gender = old.gender;
     });
     $('setObd').addEventListener('click', () => { closeSettings(); connectOBD(); });
     $('setDemo').addEventListener('click', async () => { await Car.startDemo(); Car.setSimDriving($('setSimDrive').checked); toast('Mode démo : données simulées.'); });
@@ -1302,7 +1488,7 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     $('setSimDrive').addEventListener('change', (e) => Car.setSimDriving(e.target.checked));
     $('setClear').addEventListener('click', () => { S.messages = []; try { localStorage.removeItem(HIST_KEY); } catch {} toast('Conversation effacée.'); });
     $('setForget').addEventListener('click', () => { saveMemory([]); $('memCount').textContent = '0'; toast('Mémoire de Jarvis effacée.'); });
-    $('setTestSuggest').addEventListener('click', () => { closeSettings(); speakUp(`Un peu de musique pour la route, ${T()} ?`); });
+    $('setTestSuggest').addEventListener('click', () => { closeSettings(); speakUp('Un peu de musique ?'); });
     $('zoom').addEventListener('click', closeZoom);
     document.addEventListener('click', (e) => {
       const t = e.target.closest('[data-ask],[data-sel],[data-zoom],#actionClose');
@@ -1324,7 +1510,7 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
       renderMedia();
     }, true);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { closeZoom(); closeSettings(); closeAsk(); return; }
+      if (e.key === 'Escape') { closeZoom(); closeSettings(); closeAsk(); for (const h of EXT.homeHooks) { try { h(false); } catch {} } return; }
       const typing = e.target.closest && e.target.closest('input, select, textarea');
       if (!typing && S.started && $('settings').hidden && $('askBar').hidden && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) openAsk(true);
     });
@@ -1337,12 +1523,13 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     };
     clock();
     setInterval(clock, 1000);
-    // Égaliseur de la légende quand Jarvis parle.
+    // Niveau de la voix (pour l'animation du noyau) : impulsions à chaque mot prononcé.
     let lvl = 0;
     const tick = () => {
-      const target = mouth.busy ? 0.35 + Math.random() * 0.65 : 0;
-      lvl += (target - lvl) * 0.25;
-      document.body.style.setProperty('--lvl', lvl.toFixed(3));
+      mouth.pulse *= 0.9;
+      const target = mouth.busy ? 0.25 + 0.35 * Math.random() + 0.4 * mouth.pulse : 0;
+      lvl += (target - lvl) * 0.2;
+      window.JarvisLevel = lvl;
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -1359,14 +1546,32 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   Car.onUpdate(onCar);
   onCar({}, 'off');
   refreshState();
-  if (!ear.available) $('micHint').textContent = 'Reconnaissance vocale indisponible dans ce navigateur : écrivez vos demandes (touche du clavier), ou utilisez Chrome.';
+  if (!ear.available) $('micHint').textContent = 'Reconnaissance vocale indisponible dans ce navigateur : écris tes demandes (bouton clavier), ou utilise Chrome.';
 
-  window.JarvisApp = { S, ask, runTool, mouth, ear, findImages, start, speakUp, spontaneous, loadMemory, systemBlocks };
+  // Écoute une seule réponse (jeux) : renvoie le texte entendu, ou null après `ms` millisecondes.
+  function listenFor(ms = 9000) {
+    return new Promise((resolve) => {
+      let over = false;
+      const fin = (v) => { if (over) return; over = true; clearTimeout(tm); if (S.intercept === fin) S.intercept = null; resolve(v); };
+      const tm = setTimeout(() => { fin(null); if (ear.mode === 'command') ear.backToWake(); }, ear.available ? ms : ms + 4000);
+      S.intercept = fin; // une réponse tapée au clavier arrive aussi ici
+      ear.followUp = false;
+      if (ear.available && !ear.denied) ear.start('command');
+    });
+  }
+  // Coupe l'écoute de suite (après une réponse de Claude) : utile avant qu'un jeu prenne la main.
+  function quietEar() { ear.followUp = false; if (ear.mode === 'command') ear.backToWake(); }
+
+  window.JarvisApp = { S, ask, runTool, mouth, ear, findImages, start, speakUp, spontaneous, loadMemory, systemBlocks, localCommand, goHome, listenFor, voiceScore };
 
   // Ce que les modules (extras.js) peuvent utiliser.
   window.JarvisCore = {
-    S, $, esc, fmt, T, NAME, toast, chime, speakUp, setSay, mouth, ear, ask, isMoving, renderMedia, renderTop, setView, openSettings,
-    apiHeaders, API_URL, carSnapshot, idle: (ms) => idle(ms), saveSettings,
+    S, $, esc, fmt, T, NAME, toast, chime, speakUp, setSay, addLine, showUser, mouth, ear, ask, isMoving, renderMedia, renderTop, setView, openSettings,
+    apiHeaders, API_URL, carSnapshot, idle: (ms) => idle(ms), saveSettings, refreshState, listenFor, quietEar, goHome, closeOverlays, norm,
+    // Met l'écoute et les remarques spontanées en pause (musique d'un jeu…). onTap : toucher le noyau pendant ce temps.
+    hold(on, onTap) { S.hold = !!on; S.onHoldTap = on ? onTap || null : null; refreshState(); },
+    onHome(fn) { EXT.homeHooks.push(fn); },
+    setMenu(fn) { EXT.menu = fn; },
     registerTool(def, handler) { EXT.tools.push(def); EXT.handlers[def.name] = handler; },
     addPrompt(text) { EXT.prompts.push(text); },
     addContext(fn) { EXT.contexts.push(fn); },

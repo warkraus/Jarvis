@@ -47,7 +47,7 @@
   }
   async function wherePoint(lieu) {
     if (lieu) return cityCoords(lieu);
-    if (Geo.pos) return { lat: Geo.pos.lat, lon: Geo.pos.lon, label: 'votre position' };
+    if (Geo.pos) return { lat: Geo.pos.lat, lon: Geo.pos.lon, label: 'ta position' };
     if (S.settings.city) return cityCoords(S.settings.city);
     return null;
   }
@@ -125,8 +125,8 @@
       Tour.said.add(p.nom);
       Tour.lastAt = Date.now();
       let line = '';
-      try { line = await J.quickClaude(`[Mode touriste] Nous passons à environ ${p.distance_m} mètres de « ${p.nom} ». Ce qu'on en sait : ${p.resume} Présente-le en une ou deux phrases vivantes, comme un guide complice. Ne cite pas ta source.`, 160); } catch {}
-      if (!line || /^RIEN/i.test(line)) line = `Nous passons près de ${p.nom}. ${p.resume.split(/(?<=\.)\s/)[0]}`;
+      try { line = await J.quickClaude(`[Mode touriste] On passe à environ ${p.distance_m} mètres de « ${p.nom} ». Ce qu'on en sait : ${p.resume} Dis-le en une phrase courte et vivante, comme un ami qui le montre du doigt. Ne cite pas ta source.`, 160); } catch {}
+      if (!line || /^RIEN/i.test(line)) line = `On passe près de ${p.nom}. ${p.resume.split(/(?<=\.)\s/)[0]}`;
       if (J.idle(0)) J.speakUp(line);
     } catch {} finally { Tour.busy = false; }
   }
@@ -319,7 +319,7 @@
   function cancelDyno() { Dyno.state = 'idle'; Car.setFast(false); J.closeModule('dyno'); }
 
   function computePower(s) {
-    if (s.length < 8) return { erreur: 'Mesure trop courte : gardez le pied au plancher plus longtemps.' };
+    if (s.length < 8) return { erreur: 'Mesure trop courte : garde le pied au plancher plus longtemps.' };
     const m = num(S.settings.mass, 1230), g = 9.81, crr = 0.012, rho = 1.2, cda = 0.67, eta = 0.88, W = 0.75;
     const pts = [];
     for (const p of s) {
@@ -345,7 +345,7 @@
 
   function finishDyno(why) {
     Car.setFast(false);
-    if (why === 'expired') Dyno.result = { erreur: 'Banc désarmé : aucune accélération détectée en 2 minutes.' };
+    if (why === 'expired') Dyno.result = { erreur: 'Banc désarmé : pas d’accélération en 2 minutes.' };
     else if (Dyno.kind === 'puissance') Dyno.result = computePower(Dyno.samples);
     else Dyno.result = { type: '0-100', temps_s: +Dyno.time.toFixed(2), temps_0_50_s: Dyno.t50 != null ? +Dyno.t50.toFixed(2) : null, date: new Date().toISOString() };
     Dyno.state = 'done';
@@ -354,8 +354,8 @@
     renderDyno();
     let line;
     if (r.erreur) line = r.erreur;
-    else if (r.type === 'puissance') line = `Mesure terminée, ${T()} : environ ${r.ch_max} chevaux à ${fmt(r.rpm_ch)} tours, et ${r.nm_max} newton-mètres à ${fmt(r.rpm_nm)} tours. C'est une estimation, mais la Polo ne démérite pas.`;
-    else line = `Zéro à cent en ${fmt(r.temps_s, 1)} secondes, ${T()}${r.temps_0_50_s ? `, dont ${fmt(r.temps_0_50_s, 1)} pour atteindre 50` : ''}.`;
+    else if (r.type === 'puissance') line = `Environ ${r.ch_max} chevaux à ${fmt(r.rpm_ch)} tours, et ${r.nm_max} newton-mètres. C'est une estimation.`;
+    else line = `Zéro à cent en ${fmt(r.temps_s, 1)} secondes.`;
     J.speakUp(line);
   }
 
@@ -419,10 +419,10 @@
         let body = '';
         if (Dyno.state === 'armed') {
           body = isP
-            ? `<p class="mline">Engagez le <b>3e rapport</b>, stabilisez vers <b>2 000 tr/min</b>, puis <b>pied au plancher</b> jusqu'à 6 000 tr/min. Levez le pied pour finir.</p><div class="bignum" id="dyLive">PRÊT<small></small></div><p class="mline">Sur circuit ou route fermée uniquement. Masse prise en compte : <b>${fmt(num(S.settings.mass, 1230))} kg</b>.</p>`
+            ? `<p class="mline">Engage la <b>3e</b>, stabilise vers <b>2 000 tr/min</b>, puis <b>pied au plancher</b> jusqu'à 6 000 tr/min. Lève le pied pour finir.</p><div class="bignum" id="dyLive">PRÊT<small></small></div><p class="mline">Sur circuit ou route fermée uniquement. Masse prise en compte : <b>${fmt(num(S.settings.mass, 1230))} kg</b>.</p>`
             : `<p class="mline">À l'arrêt, puis <b>pied au plancher</b> : le chrono part au premier mouvement et s'arrête à 100 km/h.</p><div class="bignum" id="dyLive">PRÊT<small></small></div><p class="mline">Sur circuit ou route fermée uniquement.</p>`;
         } else if (Dyno.state === 'running') {
-          body = `<div class="bignum" id="dyLive">${fmt(Dyno.live || 0)}<small> ${isP ? 'tr/min' : 'km/h'}</small></div><div class="order">${isP ? 'LEVEZ LE PIED POUR FINIR' : 'CHRONO EN COURS'}</div>`;
+          body = `<div class="bignum" id="dyLive">${fmt(Dyno.live || 0)}<small> ${isP ? 'tr/min' : 'km/h'}</small></div><div class="order">${isP ? 'LÈVE LE PIED POUR FINIR' : 'CHRONO EN COURS'}</div>`;
         } else if (Dyno.result && Dyno.result.erreur) {
           body = `<p class="mline">${esc(Dyno.result.erreur)}</p>`;
         } else if (Dyno.result && Dyno.result.type === 'puissance') {
@@ -609,9 +609,10 @@
   });
 
   // =====================================================================
-  // 7. Blind test (extraits Deezer)
+  // 7. Blind test : une partie entière, manche par manche. Rien ne se chevauche :
+  //    annonce → extrait (micro coupé, personne ne parle) → « Alors ? » → réponse → verdict → manche suivante.
   // =====================================================================
-  const Game = { on: false, manche: 0, total: 5, score: '0', phase: 'idle', track: null, found: null, audio: new Audio() };
+  const Game = { on: false, list: [], i: 0, total: 0, score: 0, marks: [], phase: 'idle', track: null, verdict: null, theme: '', audio: new Audio(), stopReq: false, skip: null };
 
   function jsonp(url, ms = 8000) {
     return new Promise((resolve, reject) => {
@@ -629,103 +630,245 @@
     const pick = (j) => ((j && j.data) || []).find((x) => x.preview);
     let t = pick(await jsonp(`https://api.deezer.com/search?q=${encodeURIComponent(`artist:"${artiste}" track:"${titre}"`)}&limit=5`));
     if (!t) t = pick(await jsonp(`https://api.deezer.com/search?q=${encodeURIComponent(`${titre} ${artiste}`)}&limit=5`));
-    return t ? { preview: t.preview, titre: t.title, artiste: t.artist && t.artist.name, pochette: t.album && (t.album.cover_medium || t.album.cover) } : null;
+    return t ? { preview: t.preview, titre: t.title, artiste: (t.artist && t.artist.name) || artiste, pochette: t.album && (t.album.cover_medium || t.album.cover), demande: titre } : null;
   }
-  function playPreview(url, seconds) {
+
+  // Comparaison indulgente : accents, majuscules, petits mots, « (Remastered) » et fautes de transcription d'une lettre.
+  const STOP = new Set(['the', 'le', 'la', 'les', 'l', 'un', 'une', 'des', 'de', 'du', 'd', 'feat', 'ft', 'featuring', 'and', 'et', 'a', 'c', 'est', 'cest', 'ca', 'je', 'crois', 'pense', 'que', 'qui', 'par', 'chanson']);
+  const words = (t) => J.norm(String(t || '').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\s-\s.*$/, ' ')).split(' ').filter((w) => w && !STOP.has(w));
+  function lev(a, b) {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
+  }
+  function similar(answer, expected) {
+    const want = words(expected), said = words(answer);
+    if (!want.length || !said.length) return 0;
+    const joined = said.join('');
+    if (want.join('').length > 3 && joined.includes(want.join(''))) return 1; // « daftpunk », mots collés
+    let hit = 0;
+    for (const w of want) if (said.some((x) => x === w || (w.length > 3 && x.length > 3 && lev(x, w) <= (w.length > 6 ? 2 : 1)))) hit++;
+    return hit / want.length;
+  }
+  function judge(answer, tr) {
+    const t = similar(answer, tr.titre) >= 0.6 || similar(answer, tr.demande) >= 0.6;
+    const a = similar(answer, tr.artiste) >= 0.6;
+    return t && a ? 'both' : t ? 'title' : a ? 'artist' : 'none';
+  }
+
+  const say = (t) => { J.setSay(''); return J.mouth.say(t, () => J.addLine(t)); };
+  const waitIdle = async () => { for (let i = 0; i < 600 && (S.busy || J.mouth.busy); i++) await sleep(100); };
+
+  // Joue un extrait avec fondu ; toucher le noyau ou dire « stop » l'arrête.
+  function play(url, seconds, from = 0) {
     return new Promise((resolve) => {
       const a = Game.audio;
-      let done = false;
-      const fin = () => { if (done) return; done = true; clearTimeout(tm); a.pause(); resolve(); };
+      let done = false, fadeIn = 0;
+      const fin = () => {
+        if (done) return;
+        done = true; clearTimeout(tm); clearInterval(fadeIn); Game.skip = null;
+        let k = 0;
+        const v0 = a.volume || 0.9;
+        const fo = setInterval(() => { k++; try { a.volume = Math.max(0, v0 * (1 - k / 6)); } catch {} if (k >= 6) { clearInterval(fo); a.pause(); resolve(); } }, 50);
+      };
       const tm = setTimeout(fin, seconds * 1000);
+      Game.skip = fin;
       a.onended = fin; a.onerror = fin;
-      a.src = url; a.volume = 0.9;
-      a.play().catch(fin);
+      a.onloadedmetadata = () => { if (from) { try { a.currentTime = from; } catch {} } };
+      a.src = url;
+      try { a.volume = 0; } catch {}
+      a.play().then(() => { let k = 0; fadeIn = setInterval(() => { k++; try { a.volume = Math.min(0.9, k * 0.09); } catch {} if (k >= 10) clearInterval(fadeIn); }, 50); }).catch(fin);
     });
   }
+
   function showGame() {
     J.showModule({
       name: 'game', title: 'Blind test',
       render(box) {
-        const chip = `<span class="chip on">Manche ${Game.manche}/${Game.total} · Score ${esc(Game.score)}</span>`;
+        const dots = Array.from({ length: Game.total || 0 }, (_, k) => `<i class="${Game.marks[k] || (k === Game.i - 1 && Game.phase !== 'end' ? 'now' : '')}"></i>`).join('');
+        const chip = Game.total ? `<span class="chip on">Score ${Game.score}/${Game.marks.length || 0}</span>` : '';
+        const tr = Game.track;
         let body;
-        if (Game.phase === 'play') body = `<div class="game"><div class="eqbig">${Array.from({ length: 9 }, (_, i) => `<b style="animation-delay:${(i * 0.11).toFixed(2)}s"></b>`).join('')}</div><p class="mline">Extrait en cours…</p></div>`;
-        else if (Game.phase === 'guess') body = '<div class="game"><div class="verdict ok">À VOUS !</div><p class="mline">Le titre et l\'artiste ?</p></div>';
-        else if (Game.phase === 'result' && Game.track) body = `<div class="game"><div class="verdict ${Game.found ? 'ok' : 'ko'}">${Game.found ? '✓ TROUVÉ !' : 'RATÉ'}</div>${Game.track.pochette ? `<img src="${esc(Game.track.pochette)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="song">${esc(Game.track.titre)}<small>${esc(Game.track.artiste || '')}</small></div></div>`;
-        else body = '<div class="game"><p class="mline">Prêt pour la première manche.</p></div>';
-        box.innerHTML = panel('BLIND TEST', chip, body);
+        if (Game.phase === 'load') body = '<div class="game"><div class="eqbig">' + '<b></b>'.repeat(5) + '</div><p class="mline">Je prépare les extraits…</p></div>';
+        else if (Game.phase === 'announce') body = `<div class="game"><div class="round">MANCHE ${Game.i}/${Game.total}</div><div class="scoreboard">${dots}</div></div>`;
+        else if (Game.phase === 'play') body = `<div class="game"><div class="round">MANCHE ${Game.i}/${Game.total}</div><div class="eqbig">${Array.from({ length: 9 }, (_, k) => `<b style="animation-delay:${(k * 0.11).toFixed(2)}s"></b>`).join('')}</div><div class="timer" style="--dur:${Game.dur || 15}s"><u></u></div><p class="mline">Touche le rond dès que tu sais.</p></div>`;
+        else if (Game.phase === 'guess') body = `<div class="game"><div class="verdict ok">À TOI !</div><p class="mline">Le titre ou l'artiste ? (« passe » si tu sèches)</p><div class="scoreboard">${dots}</div></div>`;
+        else if (Game.phase === 'result' && tr) {
+          const v = Game.verdict;
+          const cls = v === 'none' ? 'ko' : v === 'artist' ? 'mid' : 'ok';
+          const word = v === 'both' ? '✓ PARFAIT !' : v === 'title' ? '✓ TROUVÉ !' : v === 'artist' ? '✓ BON ARTISTE' : v === 'pass' ? 'PASSÉ' : 'RATÉ';
+          body = `<div class="game"><div class="verdict ${cls}">${word}</div>${tr.pochette ? `<img src="${esc(tr.pochette)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="song">${esc(tr.titre)}<small>${esc(tr.artiste || '')}</small></div><div class="scoreboard">${dots}</div></div>`;
+        } else if (Game.phase === 'end') body = `<div class="game"><div class="round">SCORE FINAL</div><div class="bignum">${Game.score}<small> / ${Game.marks.length}</small></div><div class="scoreboard">${dots}</div></div>`;
+        else body = '<div class="game"><p class="mline">Blind test</p></div>';
+        box.innerHTML = panel(`BLIND TEST${Game.theme ? ' · ' + esc(Game.theme.toUpperCase()) : ''}`, chip, body);
       },
     });
   }
 
-  J.registerTool({
-    name: 'blind_test_extrait',
-    description: 'Joue un extrait d\'une chanson pour le blind test (ne dis jamais le titre avant). Attend la fin de l\'extrait, puis renvoie la bonne réponse pour que tu puisses juger.',
-    input_schema: { type: 'object', properties: { titre: { type: 'string' }, artiste: { type: 'string' }, manche: { type: 'integer' }, total: { type: 'integer' }, duree_s: { type: 'number' } }, required: ['titre', 'artiste'] },
-  }, async (input) => {
-    let tr;
-    try { tr = await findTrack(input.titre, input.artiste); } catch { tr = null; }
-    if (!tr) return { statut: 'extrait introuvable : choisis une autre chanson' };
-    Object.assign(Game, { on: true, track: tr, phase: 'play', found: null, manche: input.manche || Game.manche + 1, total: input.total || Game.total });
-    showGame();
-    for (let i = 0; i < 48 && J.mouth.busy; i++) await sleep(250);   // la voix finit sa phrase avant la musique
-    const dur = Math.min(25, Math.max(6, num(input.duree_s, 15)));
-    await playPreview(tr.preview, dur);
-    Game.phase = 'guess';
-    showGame();
-    return { statut: 'extrait joué', reponse_titre: tr.titre, reponse_artiste: tr.artiste, consigne: 'demande sa réponse sans révéler le titre' };
-  });
+  function stopGame() {
+    if (!Game.on) return;
+    Game.stopReq = true;
+    if (Game.skip) Game.skip();
+    if (S.intercept) { const f = S.intercept; S.intercept = null; f(null); }
+  }
+
+  async function runGame() {
+    Game.on = true; S.game = true; Game.stopReq = false;
+    Object.assign(Game, { i: 0, score: 0, marks: [], track: null, verdict: null, phase: 'load' });
+    try {
+      J.quietEar();
+      await waitIdle(); // il finit sa phrase avant que le jeu commence
+      J.quietEar();
+      showGame();
+      const tracks = [];
+      for (const sng of Game.list) {
+        if (tracks.length >= Game.total || Game.stopReq) break;
+        let tr = null;
+        try { tr = await findTrack(sng.titre, sng.artiste); } catch {}
+        if (tr && !tracks.some((x) => x.preview === tr.preview)) tracks.push(tr);
+      }
+      if (Game.stopReq) return;
+      if (!tracks.length) { await say("Je n'arrive pas à charger les extraits, désolé."); return; }
+      Game.total = tracks.length;
+      for (let i = 0; i < tracks.length && !Game.stopReq; i++) {
+        const tr = tracks[i];
+        Object.assign(Game, { i: i + 1, track: tr, verdict: null, phase: 'announce' });
+        showGame();
+        await say(i === 0 ? `C'est parti. Manche 1 sur ${tracks.length}.` : i === tracks.length - 1 ? 'Dernière manche.' : `Manche ${i + 1}.`);
+        if (Game.stopReq) break;
+
+        Game.phase = 'play'; Game.dur = 15; showGame();
+        J.hold(true, () => { if (Game.skip) Game.skip(); });
+        await play(tr.preview, 15);
+        J.hold(false);
+        if (Game.stopReq) break;
+
+        Game.phase = 'guess'; showGame();
+        await say('Alors ?');
+        let ans = null, replays = 0;
+        for (;;) {
+          if (Game.stopReq) break;
+          ans = await J.listenFor(10000);
+          const a = ans ? J.norm(ans) : '';
+          if (/\b(stop|arrete|on arrete|fin du jeu|termine|j arrete|quitte)\b/.test(a)) { Game.stopReq = true; break; }
+          if (a && replays === 0 && /\b(encore|reecoute|rejoue|remets|repasse|une autre fois|j ai pas entendu)\b/.test(a)) {
+            replays++;
+            Game.phase = 'play'; Game.dur = 8; showGame();
+            J.hold(true, () => { if (Game.skip) Game.skip(); });
+            await play(tr.preview, 8, 15);
+            J.hold(false);
+            Game.phase = 'guess'; showGame();
+            continue;
+          }
+          break;
+        }
+        if (Game.stopReq) break;
+
+        const passed = !ans || /\b(passe|je sais pas|sais pas|aucune idee|langue au chat|je seche|je donne|aucune)\b/.test(J.norm(ans));
+        const v = passed ? 'pass' : judge(ans, tr);
+        const ok = v === 'both' || v === 'title' || v === 'artist';
+        if (ok) Game.score++;
+        Game.marks.push(ok ? 'ok' : 'ko');
+        Game.verdict = v; Game.phase = 'result';
+        showGame();
+        J.chime(ok);
+        const name = `${tr.titre}, de ${tr.artiste}`;
+        await say(v === 'both' ? `Oui ! ${name}.` : v === 'title' ? `Oui, c'est ${tr.titre} ! De ${tr.artiste}.` : v === 'artist' ? `C'est bien ${tr.artiste} ! Le titre : ${tr.titre}.` : v === 'pass' ? `C'était ${name}.` : `Non, c'était ${name}.`);
+        await sleep(700);
+      }
+      if (Game.marks.length) {
+        Game.phase = 'end'; showGame();
+        const n = Game.marks.length, sc = Game.score;
+        await say(sc === n ? `Sans faute : ${sc} sur ${n} !` : sc === 0 ? `Zéro sur ${n}. On retente ?` : `Fini ! ${sc} sur ${n}.`);
+      }
+    } catch (e) { console.error(e); }
+    finally {
+      Game.on = false; S.game = false; Game.skip = null;
+      try { Game.audio.pause(); } catch {}
+      J.hold(false);
+      if (S.intercept) S.intercept = null;
+      J.refreshState();
+    }
+  }
 
   J.registerTool({
-    name: 'blind_test_resultat',
-    description: 'Affiche le verdict d\'une manche (trouvé ou raté) avec le titre, l\'artiste et le score.',
-    input_schema: { type: 'object', properties: { trouve: { type: 'boolean' }, score: { type: 'string', description: 'ex. « 2/3 »' } }, required: ['trouve'] },
+    name: 'blind_test',
+    description: "Lance une partie complète de blind test, qui se déroule toute seule : annonce de chaque manche, extrait de 15 secondes, réponse du conducteur, verdict, score final. Donne des chansons très connues qui collent au thème demandé (5 manches par défaut), plus deux en réserve au cas où un extrait manquerait. Ne cite jamais de paroles.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        theme: { type: 'string', description: 'ex. « années 80 », « rap français »' },
+        manches: { type: 'integer', description: '3 à 10 ; 5 par défaut' },
+        chansons: { type: 'array', items: { type: 'object', properties: { titre: { type: 'string' }, artiste: { type: 'string' } }, required: ['titre', 'artiste'] } },
+      },
+      required: ['chansons'],
+    },
   }, async (input) => {
-    Game.found = !!input.trouve;
-    if (input.score) Game.score = input.score;
-    Game.phase = 'result';
-    showGame();
-    if (Game.found) J.chime(true);
-    return { statut: 'verdict affiché' };
+    const list = (input.chansons || []).filter((x) => x && x.titre && x.artiste);
+    if (!list.length) return { erreur: 'aucune chanson' };
+    if (Game.on) { stopGame(); for (let i = 0; i < 30 && Game.on; i++) await sleep(100); }
+    Game.list = list;
+    Game.total = Math.max(1, Math.min(10, Number(input.manches) || Math.min(5, list.length)));
+    Game.theme = String(input.theme || '');
+    setTimeout(runGame, 0);
+    return { statut: 'partie lancée : elle démarre toute seule dès que tu as fini de parler', consigne: "ne dis rien d'autre (ou juste « C'est parti. ») ; pendant la partie, tu n'interviens pas" };
   });
 
   // =====================================================================
   // 8. Menu des modules
   // =====================================================================
+  const ICONS = {
+    race: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4.5-5.5"/><circle cx="12" cy="17" r="1.3"/>',
+    confort: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
+    banc: '<path d="M3 20h18"/><path d="M4 17c3-1 4-8 8-9s5 3 8 2"/><path d="M4 13c4 0 5-3 8-3s4 2 8 2" stroke-dasharray="2 2.5"/>',
+    chrono: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5l3-3M10 2.5h4M12 2.5v3.5"/>',
+    bio: '<circle cx="12" cy="5" r="2.3"/><path d="M12 8v7M7 10.5l5-2 5 2M9 21l3-6 3 6"/>',
+    atelier: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+    blind: '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+    fete: '<circle cx="12" cy="13" r="6"/><path d="M12 3v4M6.5 13h11M12 7c-2 2-2 10 0 12M12 7c2 2 2 10 0 12"/>',
+    meteo: '<circle cx="9" cy="9" r="3.5"/><path d="M9 2.5v1.5M2.5 9H4M4.4 4.4l1.1 1.1M13.6 4.4l-1.1 1.1"/><path d="M8 20h9a3.5 3.5 0 0 0 0-7 5 5 0 0 0-9.6 1.5A3 3 0 0 0 8 20z"/>',
+    touriste: '<path d="M3 21h18M5 21V10M19 21V10M9 21v-7M15 21v-7M2.5 10L12 4l9.5 6z"/>',
+    ou: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+    tel: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/>',
+  };
   const menu = document.createElement('div');
   menu.className = 'menu';
   menu.hidden = true;
   const TILES = [
-    ['race', 'RACE', 'Compteur course, jauge turbo'],
-    ['confort', 'CONFORT', 'Horloge et conversation'],
+    ['race', 'RACE', 'Compteurs course, jauge turbo'],
+    ['confort', 'CONFORT', 'L’heure, écran calme'],
     ['banc', 'BANC', 'Puissance et couple estimés'],
-    ['chrono', '0-100', 'Chrono d\'accélération'],
+    ['chrono', '0-100', 'Chrono d’accélération'],
     ['bio', 'BIO-SCAN', 'Récupération et séance du jour'],
     ['atelier', 'ATELIER', 'Turbo, moteur, freins, transmission'],
-    ['blind', 'BLIND TEST', 'Devinez la chanson'],
+    ['blind', 'BLIND TEST', 'Devine la chanson'],
     ['fete', 'FÊTE', 'Boule à facettes et playlist'],
     ['meteo', 'MÉTÉO', 'Ici et maintenant'],
-    ['touriste', 'TOURISTE', 'Commente les lieux croisés'],
+    ['touriste', 'TOURISTE', 'Il commente les lieux croisés'],
     ['ou', 'OÙ SUIS-JE', 'Adresse et curiosités autour'],
-    ['tel', 'TÉLÉPHONE', 'Envoie la conversation sur l\'iPhone'],
+    ['tel', 'TÉLÉPHONE', 'Envoie la conversation sur l’iPhone'],
   ];
-  menu.innerHTML = `<div class="mh"><b>MODULES</b><button class="x" data-menu="close" aria-label="Fermer">×</button></div><div class="tiles">${TILES.map(([id, n, d]) => `<button class="tile" data-menu="${id}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>`;
+  menu.innerHTML = `<div class="mh"><b>MODULES</b><button class="x" data-menu="close" aria-label="Fermer">×</button></div><div class="tiles">${TILES.map(([id, n, d], i) => `<button class="tile" data-menu="${id}" style="--i:${i}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg><b>${n}</b><span>${d}</span></button>`).join('')}</div>`;
   $('stage').appendChild(menu);
+  const openMenu = (on) => { menu.hidden = !on; };
+  J.setMenu(openMenu);
 
   function menuAction(id) {
     menu.hidden = true;
-    const say = (t) => J.speakUp(t);
+    const talk = (t) => J.speakUp(t);
     switch (id) {
-      case 'race': J.closeModule(); J.setView('sport'); break;
-      case 'confort': J.closeModule(); J.setView('normal'); break;
-      case 'banc': if (Car.mode === 'off') { say(`Il me faut les données moteur, ${T()} : branchez le dongle ou lancez le mode démo.`); break; } armDyno('puissance'); say(`Banc armé, ${T()}. Troisième rapport, pied au plancher dès deux mille tours. Sur circuit, naturellement.`); break;
-      case 'chrono': if (Car.mode === 'off') { say(`Il me faut les données moteur, ${T()}.`); break; } armDyno('0_100'); say(`Chrono armé. Il partira au premier mouvement, ${T()}.`); break;
-      case 'bio': showBio(); if (S.settings.apiKey) J.ask('Que me conseilles-tu de travailler aujourd\'hui à la salle ?'); break;
+      case 'race': J.closeOverlays(); J.setView('sport'); break;
+      case 'confort': J.closeOverlays(); J.setView('normal'); break;
+      case 'banc': if (Car.mode === 'off') { talk('Il me faut les données moteur : branche le dongle ou lance le mode démo.'); break; } armDyno('puissance'); talk('Banc prêt. Troisième, pied au plancher dès deux mille tours. Sur circuit, hein.'); break;
+      case 'chrono': if (Car.mode === 'off') { talk('Il me faut les données moteur.'); break; } armDyno('0_100'); talk('Chrono prêt. Il part au premier mouvement.'); break;
+      case 'bio': showBio(); if (S.settings.apiKey) J.ask('Qu’est-ce que je travaille aujourd’hui à la salle ?'); break;
       case 'atelier': showAtelier('turbo'); break;
       case 'blind': J.ask('Lance un blind test'); break;
-      case 'fete': setParty(!Party.on); say(Party.on ? 'Mode fête activé. Que la boule tourne !' : 'Fin de la fête. Retour au sérieux.'); break;
+      case 'fete': setParty(!Party.on); talk(Party.on ? 'Mode fête !' : 'Fin de la fête.'); break;
       case 'meteo': J.ask('Quel temps fait-il ?'); break;
-      case 'touriste': S.settings.tourist = !S.settings.tourist; J.saveSettings(); say(S.settings.tourist ? `Mode touriste activé, ${T()}. Je vous signalerai les curiosités sur la route.` : 'Mode touriste coupé.'); if (S.settings.tourist) setTimeout(() => touristTick(true), 4000); break;
-      case 'ou': J.ask('Où sommes-nous, et qu\'y a-t-il d\'intéressant autour ?'); break;
+      case 'touriste': S.settings.tourist = !S.settings.tourist; J.saveSettings(); talk(S.settings.tourist ? 'Mode touriste activé.' : 'Mode touriste coupé.'); if (S.settings.tourist) setTimeout(() => touristTick(true), 4000); break;
+      case 'ou': J.ask('On est où, et il y a quoi d’intéressant autour ?'); break;
       case 'tel': J.ask('Passe sur mon téléphone'); break;
       default: break;
     }
@@ -734,15 +877,22 @@
   // =====================================================================
   // Consignes et contexte pour Claude, crochets, boutons
   // =====================================================================
-  J.addPrompt(`- meteo : la météo ici ou ailleurs (plus fiable et moins cher que la recherche web pour la météo).
-- ou_suis_je : où l'on est et les curiosités autour. mode_touriste : active ou coupe les commentaires de lieux en route.
-- envoyer_au_telephone : programme de séance, liste, adresse ; pour « passe sur mon téléphone », envoie un résumé utile de la conversation en cours et dis-le.
-- donnees_sante : pouls, sommeil, pas envoyés par sa montre (pas en direct, précise l'heure). Tu n'es pas médecin.
-- bio_scan, noter_seance : coach de musculation. Note les séances qu'il mentionne ; avant de conseiller une séance, fais un bio-scan ; propose un programme précis (exercices, séries, répétitions, repos) et propose de l'envoyer sur son téléphone. Conseils d'entraînement sérieux et prudents.
-- mesure_performance : banc de puissance ou chrono 0-100. Rappelle une fois que cela se fait sur circuit ou route fermée. Le résultat est annoncé automatiquement à la fin : ne l'invente pas.
-- montrer_mecanique : explique un organe avec son animation (turbo, moteur, freins, transmission). Pour une visite guidée, un organe à la fois, puis propose le suivant.
+  J.addPrompt(`- meteo : la météo ici ou ailleurs (plus fiable que la recherche web pour la météo).
+- ou_suis_je : où l'on est et ce qu'il y a autour. mode_touriste : active ou coupe les commentaires de lieux en route.
+- envoyer_au_telephone : programme de séance, liste, adresse. Pour « passe sur mon téléphone », envoie un résumé utile de la conversation, puis dis « C'est envoyé. ».
+- donnees_sante : pouls, sommeil, pas envoyés par sa montre (pas en direct : précise l'heure). Tu n'es pas médecin.
+- bio_scan, noter_seance : coach de musculation. Note les séances qu'il mentionne. Avant de conseiller une séance, fais un bio-scan, dis en une phrase ce qu'il peut travailler, et envoie le programme détaillé (exercices, séries, répétitions, repos) sur son téléphone plutôt que de le lire.
+- mesure_performance : banc de puissance ou chrono 0-100, sur circuit ou route fermée (dis-le une fois). Le résultat est annoncé tout seul à la fin : ne l'invente pas, ne le répète pas.
+- montrer_mecanique : une animation pour expliquer un organe (turbo, moteur, freins, transmission), avec deux ou trois phrases d'explication. Un organe à la fois.
 - mode_fete : boule à facettes et playlist ; les lumières ne s'affichent qu'à l'arrêt.
-- Blind test : propose un thème et un nombre de manches. Pour chaque manche, choisis un titre très connu, appelle blind_test_extrait (ne révèle jamais le titre avant), écoute sa réponse, sois indulgent sur l'orthographe, puis blind_test_resultat avec le score. Ne cite jamais de paroles de chansons.`);
+- blind_test : appelle-le une seule fois avec toutes les chansons, puis ne dis rien : la partie (annonces, extraits, réponses, score) se déroule toute seule. Jamais de paroles de chansons.`);
+
+  // « Accueil » ou « ferme » : le menu se ferme ; l'accueil arrête aussi le jeu et la fête.
+  J.onHome((full) => {
+    menu.hidden = true;
+    if (Game.on) stopGame();
+    if (full && Party.on) setParty(false);
+  });
 
   J.addContext(() => {
     const p = [];
@@ -750,7 +900,7 @@
     if (S.settings.tourist) p.push('Mode touriste actif.');
     if (Dyno.state === 'armed' || Dyno.state === 'running') p.push(`Mesure de performance en cours (${Dyno.kind === 'puissance' ? 'banc de puissance' : '0-100'}).`);
     if (Party.on) p.push('Mode fête actif.');
-    if (Game.on) p.push(`Blind test en cours : manche ${Game.manche}/${Game.total}, score ${Game.score}.`);
+    if (Game.on) p.push(`Blind test en cours : manche ${Game.i}/${Game.total}, score ${Game.score}.`);
     return p.join(' ');
   });
 
@@ -769,7 +919,7 @@
   $('menuBtn').addEventListener('click', () => { menu.hidden = !menu.hidden; });
   $('setPhoneTest').addEventListener('click', async () => {
     S.settings.ntfy = $('setNtfy').value.trim() || S.settings.ntfy;
-    try { await sendPhone('Test', `${J.NAME()} est bien relié à votre téléphone.`); J.toast('Notification envoyée : regarde ton iPhone.'); }
+    try { await sendPhone('Test', `${J.NAME()} est bien relié à ton téléphone.`); J.toast('Notification envoyée : regarde ton iPhone.'); }
     catch (e) { J.toast('Envoi impossible : ' + e.message, 'alert'); }
   });
   document.addEventListener('click', (e) => {
@@ -780,5 +930,5 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu.hidden = true; });
 
-  window.JarvisExtras = { Geo, Health, Dyno, Game, Party, showBio, showAtelier, armDyno, computePower, parseHealth, recovery, setParty, menuAction, pollHealth, refreshOutside, touristTick };
+  window.JarvisExtras = { Geo, Health, Dyno, Game, Party, showBio, showAtelier, armDyno, computePower, parseHealth, recovery, setParty, menuAction, pollHealth, refreshOutside, touristTick, judge, similar, stopGame };
 })();

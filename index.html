@@ -19,15 +19,16 @@
 
 <!-- Le combiné est dessiné sur une surface fixe de 1280×720, mise à l'échelle de l'écran (comme un vrai combiné d'instruments). -->
 <div id="stage" class="stage">
+  <div class="atmo" aria-hidden="true"></div>
 
   <header class="top">
-    <div class="tl"><i class="dot"></i><span id="stateLabel">En veille</span></div>
+    <div class="tl"><span class="brand"><i class="dot"></i><b>JARVIS</b></span><span id="stateLabel" class="state">En veille</span></div>
     <div class="tc" id="topCenter"></div>
-    <div class="trw"><span id="range" class="range"></span><button id="obdBtn" class="tr" data-mode="off"><i></i><span>OBD déconnecté</span></button></div>
+    <div class="trw"><span id="outTemp" class="otemp"></span><span id="range" class="range"></span><button id="obdBtn" class="tr" data-mode="off"><i></i><span>OBD déconnecté</span></button></div>
   </header>
 
-  <div id="dialL" class="dial L"></div>
-  <div id="dialR" class="dial R"></div>
+  <div class="pod L"><div id="dialL" class="dial L"></div></div>
+  <div class="pod R"><div id="dialR" class="dial R"></div></div>
 
   <div class="minis L">
     <div class="mini"><em>Eau</em><b id="vCool">—</b><span>°C</span><i class="mbar"><u id="coolBar"></u></i></div>
@@ -51,37 +52,41 @@
     </div>
     <div id="media" class="media">
       <div id="mediaBody" class="mbody"></div>
+      <button id="mediaClose" class="mclose" aria-label="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
     </div>
   </section>
 
   <div id="caption" class="caption" aria-live="polite">
-    <div class="ctag"><span>JARVIS</span><i class="eq"><b></b><b></b><b></b><b></b><b></b></i><i class="scan"></i></div>
     <p id="you" class="you"></p>
     <p id="say" class="say"></p>
   </div>
 
-  <footer class="bottom">
-    <div class="bl">
-      <button id="micBtn" class="ib mic" aria-label="Parler à Jarvis">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-      </button>
+  <footer class="dock">
+    <div class="bc"><b id="clock">--:--</b><span id="date"></span></div>
+    <div class="dc">
       <button id="wakeBtn" class="ib wake" aria-pressed="false" aria-label="Mot d'activation">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2"/></svg><span class="lbl">Jarvis</span>
       </button>
-      <button id="kbdBtn" class="ib" aria-label="Écrire à Jarvis">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+      <button id="micBtn" class="core" aria-label="Parler à Jarvis">
+        <i class="halo" aria-hidden="true"></i>
+        <canvas id="orb" width="216" height="216" aria-hidden="true"></canvas>
+      </button>
+      <button id="kbdBtn" class="ib lab" aria-label="Écrire à Jarvis">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>Écrire</span>
       </button>
     </div>
-    <div class="bc"><b id="clock">--:--</b><span id="date"></span><span id="outTemp" class="otemp"></span></div>
-    <div class="br">
-      <button id="menuBtn" class="ib" aria-label="Modules">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+    <div class="dr">
+      <button id="menuBtn" class="ib lab" aria-label="Modules">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Modules</span>
       </button>
       <button id="modeBtn" class="mode" aria-pressed="true"><span>RACE</span></button>
-      <button id="setBtn" class="ib" aria-label="Réglages">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+      <button id="setBtn" class="ib lab" aria-label="Réglages">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>Réglages</span>
       </button>
     </div>
+    <p id="orbHint" class="orbhint">Toucher pour parler</p>
   </footer>
 
   <div id="zoom" class="zoom" hidden><img id="zoomImg" alt="" referrerpolicy="no-referrer"><p id="zoomCap"></p></div>
@@ -99,76 +104,103 @@
 
 <div id="settings" class="modal" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="setH">
-    <h2 id="setH">Réglages</h2>
-    <label>Clé API Anthropic<input id="setKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-    <p class="help">À créer sur console.anthropic.com, rubrique « API Keys ». Elle reste enregistrée sur cet appareil uniquement.</p>
-    <label>Modèle
-      <select id="setModel">
-        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 · recommandé</option>
-        <option value="claude-haiku-5-5">Claude Haiku 5.5 · le plus rapide et le moins cher</option>
-        <option value="claude-opus-5-5">Claude Opus 5.5 · le plus fin, plus lent</option>
-      </select>
-    </label>
-    <h3>L'assistant</h3>
-    <div class="row">
-      <label>Son prénom (et mot d'activation)<input id="setAssistant" placeholder="Jarvis"></label>
-      <label>Il ou elle ?<select id="setGender"><option value="masculin">Il (masculin)</option><option value="féminin">Elle (féminin)</option></select></label>
+    <header class="sh-head">
+      <h2 id="setH">Réglages</h2>
+      <nav class="tabs" role="tablist" aria-label="Rubriques">
+        <button type="button" role="tab" data-tab="base" class="on">Essentiel</button>
+        <button type="button" role="tab" data-tab="voix">Voix</button>
+        <button type="button" role="tab" data-tab="auto">Voiture</button>
+        <button type="button" role="tab" data-tab="ia">Comportement</button>
+        <button type="button" role="tab" data-tab="tel">Téléphone</button>
+      </nav>
+    </header>
+
+    <div class="panes">
+      <section class="pane" data-pane="base">
+        <label>Clé API Anthropic<input id="setKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+        <p class="help">À créer sur console.anthropic.com, rubrique « API Keys ». Elle reste enregistrée sur cet appareil uniquement.</p>
+        <label>Modèle
+          <select id="setModel">
+            <option value="claude-haiku-5-5">Claude Haiku 5.5 · rapide et économique (conseillé)</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5 · plus fin, un peu plus lent</option>
+            <option value="claude-opus-5-5">Claude Opus 5.5 · le plus fin, plus lent</option>
+          </select>
+        </label>
+        <div class="row">
+          <label>Ton prénom<input id="setName" placeholder="facultatif" autocomplete="given-name"></label>
+          <label>Ville<input id="setCity" placeholder="si la position est indisponible"></label>
+        </div>
+        <div class="row">
+          <label>Prénom de l'assistant (mot d'activation)<input id="setAssistant" placeholder="Jarvis"></label>
+          <label>Il ou elle ?<select id="setGender"><option value="masculin">Il (masculin)</option><option value="féminin">Elle (féminin)</option></select></label>
+        </div>
+        <p class="help">Par exemple « Eva » au féminin : la voix féminine la plus naturelle est alors choisie toute seule.</p>
+      </section>
+
+      <section class="pane" data-pane="voix" hidden>
+        <label>Voix de l'appareil
+          <span class="inline"><select id="setVoice"></select><button type="button" id="setTestVoice" class="ghost">Écouter</button></span>
+        </label>
+        <p class="help">Les voix marquées ★ sont les plus naturelles. Sur iPad ou iPhone, tu peux en télécharger de meilleures : Réglages › Accessibilité › Contenu énoncé › Voix › Français, puis une voix « améliorée » ou « premium ». Rouvre ensuite Jarvis et choisis-la ici.</p>
+        <h3>Voix humaine ElevenLabs (facultatif)</h3>
+        <p class="help">La voix la plus proche d'une vraie personne. Crée un compte sur elevenlabs.io (offre gratuite d'environ 10 minutes de voix par mois), copie ta clé API dans « Developers », colle-la ici et choisis une voix.</p>
+        <label>Clé ElevenLabs<input id="setEleKey" type="password" autocomplete="off" placeholder="sk_…"></label>
+        <label>Voix ElevenLabs<select id="setEleVoice"><option value="">— Aucune (voix de l'appareil) —</option></select></label>
+        <p class="help" id="eleNote"></p>
+      </section>
+
+      <section class="pane" data-pane="auto" hidden>
+        <div class="row">
+          <label>Voiture<input id="setCar"></label>
+          <label>Nom sur l'écran<input id="setLabel" placeholder="JARVIS RACE"></label>
+        </div>
+        <div class="row3">
+          <label>Masse avec toi (kg)<input id="setMass" inputmode="numeric"></label>
+          <label>Réservoir (L)<input id="setTank" inputmode="numeric"></label>
+          <label>Conso (L/100)<input id="setConso" inputmode="decimal"></label>
+        </div>
+        <p class="help">Servent au banc de puissance et à l'autonomie. Polo 1.0 TSI : environ 1 150 kg à vide, réservoir de 40 L.</p>
+        <h3>Données moteur</h3>
+        <div class="btns">
+          <button type="button" id="setObd" class="primary">Connecter le dongle OBD</button>
+          <button type="button" id="setDemo" class="ghost">Mode démo</button>
+          <button type="button" id="setStop" class="ghost">Arrêter</button>
+        </div>
+        <label class="check"><input type="checkbox" id="setSimDrive"><span>Simuler un trajet (mode démo)</span></label>
+        <label class="check"><input type="checkbox" id="setAutoDemo"><span>Mode démo au démarrage si aucun dongle n'est connecté</span></label>
+      </section>
+
+      <section class="pane" data-pane="ia" hidden>
+        <label class="check"><input type="checkbox" id="setConversation"><span>Conversation continue : après chaque réponse, il écoute la suite quelques secondes, sans qu'il faille redire son prénom</span></label>
+        <label class="check"><input type="checkbox" id="setProactive"><span>Petites suggestions de temps en temps (musique, actu), au plus une toutes les 40 minutes</span></label>
+        <p class="help">Les alertes moteur (surchauffe, batterie, turbo, pause après 2 h de route…) restent toujours actives.</p>
+        <label class="check"><input type="checkbox" id="setTourist"><span>Mode touriste : il commente les lieux remarquables croisés en route</span></label>
+        <div class="btns"><button type="button" id="setTestSuggest" class="ghost">Tester une suggestion</button></div>
+        <h3>Mémoire</h3>
+        <p class="help">Il retient ce que tu lui confies (goûts, adresses, habitudes) : <b id="memCount">0</b> souvenir(s), gardés sur cet appareil uniquement.</p>
+        <div class="btns">
+          <button type="button" id="setForget" class="ghost">Effacer sa mémoire</button>
+          <button type="button" id="setClear" class="ghost">Effacer la conversation</button>
+        </div>
+        <p class="help" id="micHint">Le mot d'activation fonctionne dans Chrome. Sur iPad, le bouton rond suffit : touche-le et parle.</p>
+      </section>
+
+      <section class="pane" data-pane="tel" hidden>
+        <label>Code de liaison (ntfy)<input id="setNtfy" autocomplete="off"></label>
+        <p class="help">Installe l'appli gratuite « ntfy » sur ton iPhone et abonne-toi à ce code : Jarvis pourra t'y envoyer des messages (programme de séance, adresse…). Pour la santé (pouls, sommeil), le raccourci iPhone envoie ses données sur le code suivi de « -sante ». Garde ce code pour toi.</p>
+        <div class="btns"><button type="button" id="setPhoneTest" class="ghost">Envoyer un test au téléphone</button></div>
+      </section>
     </div>
-    <p class="help">Par exemple « Eva » au féminin, avec une voix féminine choisie plus bas.</p>
-    <div class="row">
-      <label>Il vous appelle<input id="setTitle" placeholder="Monsieur"></label>
-      <label>Votre prénom<input id="setName" placeholder="facultatif"></label>
-    </div>
-    <div class="row">
-      <label>Voiture<input id="setCar"></label>
-      <label>Nom sur l'écran<input id="setLabel" placeholder="JARVIS RACE"></label>
-    </div>
-    <label>Ville<input id="setCity" placeholder="pour l'actu et la météo si la position est indisponible"></label>
-    <div class="row3">
-      <label>Masse avec conducteur (kg)<input id="setMass" inputmode="numeric"></label>
-      <label>Réservoir (L)<input id="setTank" inputmode="numeric"></label>
-      <label>Conso moyenne (L/100)<input id="setConso" inputmode="decimal"></label>
-    </div>
-    <p class="help">Servent au banc de puissance et à l'autonomie. Polo 1.0 TSI : environ 1 150 kg à vide, réservoir de 40 L.</p>
-    <label>Voix
-      <span class="inline"><select id="setVoice"></select><button type="button" id="setTestVoice" class="ghost">Tester</button></span>
-    </label>
-    <details>
-      <summary>Voix premium ElevenLabs (facultatif)</summary>
-      <label>Clé ElevenLabs<input id="setEleKey" type="password" autocomplete="off"></label>
-      <label>Identifiant de la voix<input id="setEleVoice" autocomplete="off"></label>
-    </details>
-    <h3>Données moteur</h3>
-    <div class="btns">
-      <button type="button" id="setObd" class="primary">Connecter le dongle OBD</button>
-      <button type="button" id="setDemo" class="ghost">Mode démo</button>
-      <button type="button" id="setStop" class="ghost">Arrêter</button>
-    </div>
-    <label class="check"><input type="checkbox" id="setSimDrive"> Simuler un trajet (mode démo)</label>
-    <label class="check"><input type="checkbox" id="setAutoDemo"> Lancer le mode démo au démarrage si aucun dongle n'est connecté</label>
-    <h3>Jarvis spontané</h3>
-    <label class="check"><input type="checkbox" id="setProactive"> Suggestions de temps en temps (musique, actu, petites remarques)</label>
-    <p class="help">Les alertes moteur (surchauffe, batterie, turbo, pause après 2 h de route…) restent toujours actives.</p>
-    <label class="check"><input type="checkbox" id="setConversation"> Conversation continue : après chaque réponse, Jarvis écoute la suite quelques secondes, sans qu'il faille redire « Jarvis »</label>
-    <div class="btns"><button type="button" id="setTestSuggest" class="ghost">Tester une suggestion</button></div>
-    <label class="check"><input type="checkbox" id="setTourist"> Mode touriste : il commente les lieux remarquables que vous croisez</label>
-    <h3>Téléphone</h3>
-    <label>Code de liaison (ntfy)<input id="setNtfy" autocomplete="off"></label>
-    <p class="help">Installe l'appli gratuite « ntfy » sur ton iPhone et abonne-toi à ce code : Jarvis pourra t'y envoyer des messages (programme de séance, adresse…). Pour la santé (pouls, sommeil), le raccourci iPhone envoie ses données sur le code suivi de « -sante ». Garde ce code pour toi.</p>
-    <div class="btns"><button type="button" id="setPhoneTest" class="ghost">Envoyer un test au téléphone</button></div>
-    <h3>Mémoire</h3>
-    <p class="help">Jarvis retient ce que tu lui confies (goûts, adresses, habitudes) : <b id="memCount">0</b> souvenir(s), gardés sur cet appareil uniquement.</p>
-    <div class="btns"><button type="button" id="setForget" class="ghost">Effacer la mémoire de Jarvis</button></div>
-    <p class="help" id="micHint">Le mot d'activation « Jarvis » fonctionne dans Chrome. Les images ne s'affichent qu'à l'arrêt.</p>
-    <div class="btns end">
-      <button type="button" id="setClear" class="ghost">Effacer la conversation</button>
+
+    <footer class="sh-foot">
       <button type="button" id="setCancel" class="ghost">Annuler</button>
       <button type="button" id="setSave" class="primary">Enregistrer</button>
-    </div>
+    </footer>
   </div>
 </div>
 
 <div id="boot" class="boot" role="button" tabindex="0" aria-label="Démarrer Jarvis">
+  <div class="bootcore" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="wordmark">JARVIS</div>
   <i class="sweep"></i>
   <p>Toucher pour démarrer</p>
@@ -177,5 +209,6 @@
 <script src="obd.js"></script>
 <script src="app.js"></script>
 <script src="extras.js"></script>
+<script src="orb.js"></script>
 </body>
 </html>
