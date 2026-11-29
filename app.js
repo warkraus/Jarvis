@@ -91,6 +91,9 @@
     el.scrollTop = el.scrollHeight;
   }
 
+  // iPad / iPhone : Safari impose quelques règles pour le son et le micro.
+  const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
   // ======================= Voix (synthèse) =======================
   class Mouth {
     constructor() {
@@ -132,6 +135,8 @@
       try {
         const url = item.audio ? await item.audio : null;
         if (g !== this.gen) return;
+        if (!url && IOS) await new Promise((r) => setTimeout(r, 200)); // le micro libère le son avant que la voix parte
+        if (g !== this.gen) return;
         if (url) await this.playUrl(url); else await this.speakNative(item.text);
       } catch {}
       if (g === this.gen) this.next();
@@ -152,11 +157,15 @@
         const v = this.pickVoice();
         if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'fr-FR';
         u.rate = 1.04; u.pitch = 0.92;
-        let done = false;
-        const fin = () => { if (done) return; done = true; clearTimeout(to); this._resolve = null; res(); };
+        let done = false, started = false;
+        const fin = () => { if (done) return; done = true; clearTimeout(to); clearTimeout(chk); this._resolve = null; res(); };
         const to = setTimeout(fin, 2500 + text.length * 85); // filet de sécurité si le navigateur n'envoie jamais "fin"
+        // Si la voix ne démarre pas, c'est que le navigateur la bloque (souvent : pas encore de toucher sur l'écran).
+        const chk = setTimeout(() => { if (!started && !done && !speechSynthesis.speaking) { this.blocked = true; voiceBlocked(); fin(); } }, 4000);
         this._resolve = fin;
+        u.onstart = () => { started = true; this.blocked = false; };
         u.onend = fin; u.onerror = fin;
+        try { speechSynthesis.resume(); } catch {}
         speechSynthesis.speak(u);
       });
     }
@@ -181,6 +190,8 @@
       return URL.createObjectURL(await r.blob());
     }
     unlock() {
+      // Safari (iPad, iPhone) n'autorise la voix qu'après un premier « speak » lancé pendant un toucher.
+      try { if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.lang = 'fr-FR'; speechSynthesis.speak(u); this.unlocked = true; } } catch {}
       try { this.audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='; this.audio.play().catch(() => {}); } catch {}
       try { if (actx) actx.resume(); else chime(true); } catch {}
     }
@@ -417,7 +428,28 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   function saveMemory(list) { try { localStorage.setItem(MEM_KEY, JSON.stringify(list.slice(-40))); } catch {} }
 
   // ---- Conversation gardée quelques heures, même si l'appli est relancée ----
-  const HIST_KEY = 'jarvis.history.v1';
+  let blockedShown = false;
+  function voiceBlocked() {
+    if (blockedShown) return;
+    blockedShown = true;
+    toast('La voix est bloquée par le navigateur : touchez l’écran une fois, puis réessayez.', 'alert');
+  }
+
+  // Un bloc de réflexion (thinking) doit revenir à Claude complet, avec sa signature ; sinon on l'écarte.
+  function cleanHistory(msgs) {
+    const out = [];
+    for (const m of msgs || []) {
+      if (m.role !== 'assistant' || !Array.isArray(m.content)) { out.push(m); continue; }
+      const content = m.content.filter((b) => b && !(b.type === 'thinking' && !b.signature) && !(b.type === 'redacted_thinking' && !b.data));
+      if (content.length) out.push({ ...m, content });
+    }
+    // L'historique doit commencer par une question et alterner proprement.
+    while (out.length && !(out[0].role === 'user' && typeof out[0].content === 'string')) out.shift();
+    return out;
+  }
+
+  const HIST_KEY = 'jarvis.history.v2';
+  try { localStorage.removeItem('jarvis.history.v1'); } catch {}
   function saveHistory() {
     try {
       // Trop lourd ? On retire l'échange le plus ancien (jusqu'à la question suivante), pour garder un historique valide.
@@ -430,7 +462,7 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   function restoreHistory() {
     try {
       const h = JSON.parse(localStorage.getItem(HIST_KEY) || 'null');
-      if (h && Date.now() - h.t < 6 * 3600000 && Array.isArray(h.messages)) S.messages = h.messages;
+      if (h && Date.now() - h.t < 6 * 3600000 && Array.isArray(h.messages)) S.messages = cleanHistory(h.messages);
     } catch {}
   }
 
@@ -489,20 +521,33 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     };
   }
 
-  async function streamClaude(messages, signal, onText) {
-    const res = await fetch(API_URL, {
-      method: 'POST',
-      signal,
-      headers: apiHeaders(),
-      body: JSON.stringify({ model: S.settings.model, max_tokens: 1024, stream: true, system: systemBlocks(), tools: toolDefs(), messages }),
-    });
-    if (!res.ok) {
+  // Les modèles Claude 5.5 réfléchissent avant de répondre (par défaut). Pour un assistant vocal, on coupe
+  // cette réflexion préalable quand le modèle l'accepte : la réponse arrive bien plus vite.
+  function thinkingCfg() {
+    if (S.noThinkCfg) return null;
+    const m = S.settings.model || '';
+    if (/haiku-5/.test(m)) return { type: 'disabled' };
+    if (/sonnet-5-5/.test(m)) return { type: 'between_tools' };
+    return null; // Opus : la réflexion ne peut pas être coupée
+  }
+
+  // Appel à l'API. Si le réglage de réflexion est refusé, on réessaie une fois sans.
+  async function callClaude(payload, signal) {
+    for (let attempt = 0; ; attempt++) {
+      const t = thinkingCfg();
+      const res = await fetch(API_URL, { method: 'POST', signal, headers: apiHeaders(), body: JSON.stringify(t ? { ...payload, thinking: t } : payload) });
+      if (res.ok) return res;
       let msg = '';
       try { const j = await res.json(); msg = (j.error && j.error.message) || ''; } catch {}
+      if (res.status === 400 && t && attempt === 0 && /thinking|effort/i.test(msg) && !/^messages\./.test(msg)) { S.noThinkCfg = true; continue; }
       const err = new Error(msg || 'HTTP ' + res.status);
       err.status = res.status;
       throw err;
     }
+  }
+
+  async function streamClaude(messages, signal, onText) {
+    const res = await callClaude({ model: S.settings.model, max_tokens: 2048, stream: true, system: systemBlocks(), tools: toolDefs(), messages }, signal);
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     const blocks = [];
@@ -527,6 +572,8 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
         if (d.type === 'text_delta') { b.text += d.text; onText(d.text); }
         else if (d.type === 'input_json_delta') b._json += d.partial_json;
         else if (d.type === 'citations_delta') (b.citations = b.citations || []).push(d.citation);
+        else if (d.type === 'thinking_delta') b.thinking = (b.thinking || '') + (d.thinking || '');
+        else if (d.type === 'signature_delta') b.signature = (b.signature || '') + (d.signature || '');
       } else if (ev.type === 'content_block_stop') {
         const b = blocks[ev.index];
         if (b && '_json' in b) {
@@ -582,10 +629,11 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     if (e.status === 529 || e.status === 503) return `Les serveurs sont saturés, ${T()}. Réessayez dans un instant.`;
     if (e.status === 404 || (e.status === 400 && /model/i.test(e.message))) return `Le modèle choisi n'est pas disponible, ${T()}. Changez-le dans les réglages.`;
     if (e instanceof TypeError) return `Je n'ai pas de connexion internet, ${T()}.`;
-    return `Un incident technique, ${T()} : ${e.message}`;
+    toast('Détail : ' + String(e.message || e).slice(0, 160), 'alert');
+    return `Un incident technique, ${T()}. Reposez-moi la question, je repars de zéro.`;
   }
 
-  async function ask(text) {
+  async function ask(text, retried = false) {
     text = String(text || '').trim();
     if (!text) return;
     if (!S.settings.apiKey) {
@@ -608,7 +656,7 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     const lp = S.lastProactive;
     if (lp && Date.now() - lp.t < 90000) content = `[Contexte : juste avant, tu as dit de toi-même « ${lp.text} »] ${text}`;
     S.lastProactive = null;
-    let msgs = trimHistory([...S.messages, { role: 'user', content }]);
+    let msgs = trimHistory([...cleanHistory(S.messages), { role: 'user', content }]);
     let said = '';
     const split = sentenceSplitter((s) => mouth.say(s));
     try {
@@ -641,6 +689,12 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     } catch (e) {
       if (e.name === 'AbortError') return;
       console.error(e);
+      // Historique refusé par l'API : on l'efface et on repose la question une fois, sans rien dire.
+      if (!retried && e.status === 400 && /^messages\.|tool_use|tool_result|thinking/i.test(e.message || '')) {
+        S.messages = [];
+        try { localStorage.removeItem(HIST_KEY); } catch {}
+        return ask(text, true);
+      }
       const l = errorLine(e);
       setSay(l);
       mouth.say(l);
@@ -1123,12 +1177,7 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     const already = S.recentSpont.length ? S.recentSpont.map((x) => `« ${x} »`).join(' ; ') : 'rien';
     const prompt = `[Mode spontané] Personne ne t'a rien demandé. État actuel : ${JSON.stringify(carSnapshot())}. Ce que tu as déjà dit de toi-même récemment : ${already}. Si tu as UNE chose utile ou agréable à dire maintenant (une remarque sur le moteur, une suggestion de musique, d'actualité ou de pause, une touche d'humour bienvenue), écris-la en une seule phrase courte, éventuellement une question. Sinon, réponds exactement : RIEN. Sois rare : dans le doute, RIEN.`;
     try {
-      const res = await fetch(API_URL, {
-        method: 'POST',
-        headers: apiHeaders(),
-        body: JSON.stringify({ model: S.settings.model, max_tokens: 150, system: systemBlocks(), messages: [{ role: 'user', content: prompt }] }),
-      });
-      if (!res.ok) return;
+      const res = await callClaude({ model: S.settings.model, max_tokens: 1024, system: systemBlocks(), messages: [{ role: 'user', content: prompt }] });
       const j = await res.json();
       const text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
       if (!text || /^RIEN\b/i.test(text) || S.lastUserAt > asked || !idle(0)) return;
@@ -1223,6 +1272,8 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
   function bind() {
     addEventListener('resize', fit);
     $('boot').addEventListener('click', start);
+    // Chaque toucher peut redonner la voix si Safari l'a bloquée.
+    document.addEventListener('pointerdown', () => { if (S.started && (mouth.blocked || !mouth.unlocked)) mouth.unlock(); }, true);
     $('center').addEventListener('click', (e) => {
       if (e.target.closest('.media')) return;
       if (mouth.busy) { mouth.stop(); return; }
@@ -1326,8 +1377,8 @@ Remarques spontanées : quand un message commence par [Contexte : …], c'est ce
     // Une phrase générée par Claude, sans outils (pour le mode touriste…).
     async quickClaude(prompt, maxTokens = 150) {
       if (!S.settings.apiKey) return '';
-      const res = await fetch(API_URL, { method: 'POST', headers: apiHeaders(), body: JSON.stringify({ model: S.settings.model, max_tokens: maxTokens, system: systemBlocks(), messages: [{ role: 'user', content: prompt }] }) });
-      if (!res.ok) return '';
+      let res;
+      try { res = await callClaude({ model: S.settings.model, max_tokens: Math.max(1024, maxTokens), system: systemBlocks(), messages: [{ role: 'user', content: prompt }] }); } catch { return ''; }
       const j = await res.json();
       return (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
     },
