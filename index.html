@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<title>Jarvis</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" href="saira-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-state="idle" data-view="sport">
+
+<!-- Le combiné est dessiné sur une surface fixe de 1280×720, mise à l'échelle de l'écran (comme un vrai combiné d'instruments). -->
+<div id="stage" class="stage">
+
+  <header class="top">
+    <div class="tl"><i class="dot"></i><span id="stateLabel">En veille</span></div>
+    <div class="tc" id="topCenter"></div>
+    <div class="trw"><span id="range" class="range"></span><button id="obdBtn" class="tr" data-mode="off"><i></i><span>OBD déconnecté</span></button></div>
+  </header>
+
+  <div id="dialL" class="dial L"></div>
+  <div id="dialR" class="dial R"></div>
+
+  <div class="minis L">
+    <div class="mini"><em>Eau</em><b id="vCool">—</b><span>°C</span><i class="mbar"><u id="coolBar"></u></i></div>
+    <div class="mini"><em>Batterie</em><b id="vVolt">—</b><span>V</span></div>
+  </div>
+  <div class="minis R">
+    <div class="mini"><em>Admission</em><b id="vIntake">—</b><span>°C</span></div>
+    <div class="mini"><em>Charge</em><b id="vLoad">—</b><span>%</span></div>
+  </div>
+
+  <section id="center" class="center" aria-label="Écran central">
+    <div id="race" class="race">
+      <div id="raceLabel" class="race-label">JARVIS RACE</div>
+      <div id="gRace" class="graw"></div>
+      <div class="race-num"><b id="raceNum">—</b><span>bar</span><em id="racePeak"></em></div>
+    </div>
+    <div id="panel" class="panel">
+      <div class="race-label">JARVIS</div>
+      <b id="bigClock">--:--</b>
+      <span id="bigDate"></span>
+    </div>
+    <div id="media" class="media">
+      <div id="mediaBody" class="mbody"></div>
+    </div>
+  </section>
+
+  <div id="caption" class="caption" aria-live="polite">
+    <div class="ctag"><span>JARVIS</span><i class="eq"><b></b><b></b><b></b><b></b><b></b></i><i class="scan"></i></div>
+    <p id="you" class="you"></p>
+    <p id="say" class="say"></p>
+  </div>
+
+  <footer class="bottom">
+    <div class="bl">
+      <button id="micBtn" class="ib mic" aria-label="Parler à Jarvis">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <button id="wakeBtn" class="ib wake" aria-pressed="false" aria-label="Mot d'activation">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2"/></svg><span class="lbl">Jarvis</span>
+      </button>
+      <button id="kbdBtn" class="ib" aria-label="Écrire à Jarvis">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+      </button>
+    </div>
+    <div class="bc"><b id="clock">--:--</b><span id="date"></span><span id="outTemp" class="otemp"></span></div>
+    <div class="br">
+      <button id="menuBtn" class="ib" aria-label="Modules">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      </button>
+      <button id="modeBtn" class="mode" aria-pressed="true"><span>RACE</span></button>
+      <button id="setBtn" class="ib" aria-label="Réglages">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+      </button>
+    </div>
+  </footer>
+
+  <div id="zoom" class="zoom" hidden><img id="zoomImg" alt="" referrerpolicy="no-referrer"><p id="zoomCap"></p></div>
+
+  <div id="askBar" class="askbar" hidden>
+    <div id="hints" class="hints"></div>
+    <form id="askForm" class="ask">
+      <input id="askInput" placeholder="Écrire à Jarvis…" autocomplete="off" enterkeyhint="send" aria-label="Écrire à Jarvis">
+      <button aria-label="Envoyer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </form>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status"></div>
+
+<div id="settings" class="modal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="setH">
+    <h2 id="setH">Réglages</h2>
+    <label>Clé API Anthropic<input id="setKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+    <p class="help">À créer sur console.anthropic.com, rubrique « API Keys ». Elle reste enregistrée sur cet appareil uniquement.</p>
+    <label>Modèle
+      <select id="setModel">
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 · recommandé</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5 · le plus rapide et le moins cher</option>
+        <option value="claude-opus-5-5">Claude Opus 5.5 · le plus fin, plus lent</option>
+      </select>
+    </label>
+    <h3>L'assistant</h3>
+    <div class="row">
+      <label>Son prénom (et mot d'activation)<input id="setAssistant" placeholder="Jarvis"></label>
+      <label>Il ou elle ?<select id="setGender"><option value="masculin">Il (masculin)</option><option value="féminin">Elle (féminin)</option></select></label>
+    </div>
+    <p class="help">Par exemple « Eva » au féminin, avec une voix féminine choisie plus bas.</p>
+    <div class="row">
+      <label>Il vous appelle<input id="setTitle" placeholder="Monsieur"></label>
+      <label>Votre prénom<input id="setName" placeholder="facultatif"></label>
+    </div>
+    <div class="row">
+      <label>Voiture<input id="setCar"></label>
+      <label>Nom sur l'écran<input id="setLabel" placeholder="JARVIS RACE"></label>
+    </div>
+    <label>Ville<input id="setCity" placeholder="pour l'actu et la météo si la position est indisponible"></label>
+    <div class="row3">
+      <label>Masse avec conducteur (kg)<input id="setMass" inputmode="numeric"></label>
+      <label>Réservoir (L)<input id="setTank" inputmode="numeric"></label>
+      <label>Conso moyenne (L/100)<input id="setConso" inputmode="decimal"></label>
+    </div>
+    <p class="help">Servent au banc de puissance et à l'autonomie. Polo 1.0 TSI : environ 1 150 kg à vide, réservoir de 40 L.</p>
+    <label>Voix
+      <span class="inline"><select id="setVoice"></select><button type="button" id="setTestVoice" class="ghost">Tester</button></span>
+    </label>
+    <details>
+      <summary>Voix premium ElevenLabs (facultatif)</summary>
+      <label>Clé ElevenLabs<input id="setEleKey" type="password" autocomplete="off"></label>
+      <label>Identifiant de la voix<input id="setEleVoice" autocomplete="off"></label>
+    </details>
+    <h3>Données moteur</h3>
+    <div class="btns">
+      <button type="button" id="setObd" class="primary">Connecter le dongle OBD</button>
+      <button type="button" id="setDemo" class="ghost">Mode démo</button>
+      <button type="button" id="setStop" class="ghost">Arrêter</button>
+    </div>
+    <label class="check"><input type="checkbox" id="setSimDrive"> Simuler un trajet (mode démo)</label>
+    <label class="check"><input type="checkbox" id="setAutoDemo"> Lancer le mode démo au démarrage si aucun dongle n'est connecté</label>
+    <h3>Jarvis spontané</h3>
+    <label class="check"><input type="checkbox" id="setProactive"> Suggestions de temps en temps (musique, actu, petites remarques)</label>
+    <p class="help">Les alertes moteur (surchauffe, batterie, turbo, pause après 2 h de route…) restent toujours actives.</p>
+    <label class="check"><input type="checkbox" id="setConversation"> Conversation continue : après chaque réponse, Jarvis écoute la suite quelques secondes, sans qu'il faille redire « Jarvis »</label>
+    <div class="btns"><button type="button" id="setTestSuggest" class="ghost">Tester une suggestion</button></div>
+    <label class="check"><input type="checkbox" id="setTourist"> Mode touriste : il commente les lieux remarquables que vous croisez</label>
+    <h3>Téléphone</h3>
+    <label>Code de liaison (ntfy)<input id="setNtfy" autocomplete="off"></label>
+    <p class="help">Installe l'appli gratuite « ntfy » sur ton iPhone et abonne-toi à ce code : Jarvis pourra t'y envoyer des messages (programme de séance, adresse…). Pour la santé (pouls, sommeil), le raccourci iPhone envoie ses données sur le code suivi de « -sante ». Garde ce code pour toi.</p>
+    <div class="btns"><button type="button" id="setPhoneTest" class="ghost">Envoyer un test au téléphone</button></div>
+    <h3>Mémoire</h3>
+    <p class="help">Jarvis retient ce que tu lui confies (goûts, adresses, habitudes) : <b id="memCount">0</b> souvenir(s), gardés sur cet appareil uniquement.</p>
+    <div class="btns"><button type="button" id="setForget" class="ghost">Effacer la mémoire de Jarvis</button></div>
+    <p class="help" id="micHint">Le mot d'activation « Jarvis » fonctionne dans Chrome. Les images ne s'affichent qu'à l'arrêt.</p>
+    <div class="btns end">
+      <button type="button" id="setClear" class="ghost">Effacer la conversation</button>
+      <button type="button" id="setCancel" class="ghost">Annuler</button>
+      <button type="button" id="setSave" class="primary">Enregistrer</button>
+    </div>
+  </div>
+</div>
+
+<div id="boot" class="boot" role="button" tabindex="0" aria-label="Démarrer Jarvis">
+  <div class="wordmark">JARVIS</div>
+  <i class="sweep"></i>
+  <p>Toucher pour démarrer</p>
+</div>
+
+<script src="obd.js"></script>
+<script src="app.js"></script>
+<script src="extras.js"></script>
+</body>
+</html>
